@@ -275,6 +275,13 @@ calls); reading the rule or the code without that check is presence → `not run
 you just printed (not from memory); `a + b + c + d` must equal `n`, and `n` must equal the number of table rows —
 recount if it does not. If the plan has no reconciliation section, say so in one line.
 
+**Size check.** Before the report, count the lines this task changed outside tests and the plan folder
+(`git diff --numstat <approval commit>` plus untracked files) against the plan's `Size:` line. More than 1.5× the
+estimate → run the Skill tool with `simplify` once (no such skill: do the pass yourself — reuse the helpers `reuse:`
+names and those already in the code, drop duplication, speculative options, wrappers and dead branches), keep
+behaviour, re-run the task checks, and add an Implementation notes line `size: <n> lines, plan ~<N> — <simplified to
+m | kept: why>`. Never cut a task or a test to fit the number.
+
 Before the report, run the project's full test command once (the one `Settings:` names, else the project's test
 script) and report a red run as `fail` on the rows it covers. If `docs — yes`, run the documentation step
 `/sattva:docs update <affected topics>` and commit the result — unless a task of the plan already wrote the
@@ -352,6 +359,8 @@ sessions on a long plan.
 - Add tasks that are not in the plan, or skip tasks without the user's permission.
 - Mark incomplete tasks as done; a checked box is not evidence.
 - Violate the project's architecture and file-placement conventions.
+- Write your own helper, component or util when the code (or the plan's `reuse:`) already has one; add options,
+  layers or files no task asks for.
 - Run `git push` or open a PR — the gate denies it until the plan is `verified`. In a cloud session the work branch
   may be pushed (the cloud keeps work only on the remote); the default branch and a PR still wait for `verified`.
   A yes in the chat does not open it either.

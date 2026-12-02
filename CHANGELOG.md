@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Size against bloat.** The plan header gets `Size: ~<N> lines outside tests (<how estimated>) · reuse: <existing
+  helpers / components by path>` (PLAN-FORMAT item 10: smallest change that meets Done means). `implement` compares
+  its diff with it before the report and runs `/simplify` once above 1.5× (or does the pass itself), with an
+  Implementation notes line; it never cuts a task or a test to fit. `collect.mjs` prints
+  `size: <n> code lines … plan Size ~<N> → <r>× — within | over`, and the verifier turns `over` into an `Advisory`
+  line with concrete spots — never a verdict change. Prompted by an A/B where both plain Claude Code and AI Factory
+  wrote about twice the author's code.
+- **`benchmarks/agentic/compare.py`.** Sattva chain vs plain Claude Code on a real open-source commit
+  (`README_COMPARE.md`): four arms, the author's tests as the hidden check, size against the author's diff,
+  `npm run check` for the project's rules, a spend cap.
+
 ## [0.10.0] — 2026-11-28
 
 ### Changed

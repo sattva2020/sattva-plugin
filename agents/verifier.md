@@ -143,6 +143,10 @@ verify). Report it on the line of the task/row it concerns.
 
 ## 5c. Advisory and minor
 
+- **Size.** A `size: … — over` line from collect → one line `Advisory: size <n> lines, <r>× the plan's Size ~<N> —
+  look for duplicated logic, own helpers next to existing ones, unrequested options; /simplify`. Name up to three
+  concrete spots (`file:line`) if you see them. It never makes a row `wrong` or `unrequested` by itself.
+
 - **Advisory.** A rule violation or a finding on a line this task's diff did not add or change
   (`git diff -U0 <base> -- <file>`) is a line `Advisory: <file:line> — <what>`. It is not in the Rules gate and not in
   the count. A plan row or `I-n` that is not done stays `missing` / `wrong` wherever the code lies.

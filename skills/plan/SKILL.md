@@ -223,7 +223,7 @@ Glob/Grep/Read directly.
 ## Step 4: Write the plan
 
 Create the task folder and write `plan.md` in the shape of `references/PLAN-FORMAT.md`, in this order: header
-(`Level` · `Mode: feature` · `Status: draft`, `Authority:` line when an intent exists, `Settings:` line, then `Done means:` — verifiable outcomes, on L from I-n, on M from the request) · Original
+(`Level` · `Mode: feature` · `Status: draft`, `Authority:` line when an intent exists, `Settings:` line, then `Done means:` — verifiable outcomes, on L from I-n, on M from the request — then `Size:` — expected lines outside tests and the existing code to reuse, PLAN-FORMAT.md item 10) · Original
 Request · Design (optional) · Requirements Reconciliation table + `Project rules check:` line · Risks · Tasks · Commit
 Plan (5+ tasks) · Release (only when the change ships: merge, push, deploy, production jobs — never as Tasks).
 

@@ -14,6 +14,7 @@ Level: <M|L> · Mode: feature · Status: draft
 Authority: intent.md — `<path>` (Created <date>, <accepted | planned from draft intent — accepted by user at planning time>)
 Settings: tests — <yes|tdd|no> (<why, from repo>) · logging — <minimal|standard|verbose> (<why>) · docs — <yes|no> (<why>) · commits — <task|end> (<why>)
 Done means: <verifiable outcomes — what is run and what must come out; on L from I-n, on M from the request>
+Size: ~<N> lines outside tests (<how estimated: the closest existing code of this kind>) · reuse: <existing helpers / components / utils the tasks must use, by path — or "none found">
 <Pace: rush — optional: only in rush mode (`--rush`, or `Pace: rush` in the intent)>
 
 ## Original Request
@@ -128,6 +129,11 @@ Before presenting the plan, verify every task has all of the following:
 
 9. A `Done means:` header line with verifiable conditions (what is run, what must come out). "Done means" without
    verifiable conditions is a blocking open question.
+10. A `Size:` header line: the expected lines of code outside tests, estimated from the closest existing code of the
+    same kind (a similar feature, handler or component), and `reuse:` — the shared helpers, components and utils the
+    tasks must call instead of writing their own (search `src/ui`, `lib`, `utils`, `shared`, `common` and the like).
+    Smallest change that meets Done means: no new abstraction, option, wrapper or file a task does not need.
+    `verify` compares the diff with it (Advisory, never a verdict).
 
 Plan integrity (check before saving):
 

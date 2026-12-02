@@ -81,6 +81,7 @@ this task's commits and files (uncommitted ones included), build / test / lint b
 `not run` line is never a pass (a timeout: CHECKS.md, Limits); `pass (reused: …)` is a pass. `Mode: fix` plans: note whether existing test files were
 edited (a violation of the fix contract). A check the plan names (a task's `check:`, a read-only `curl` GET against a
 local/staging URL in the plan) may run as a second command.
+`size:` — Advisory only, never a verdict (CHECKS.md, Size).
 Two gates join the same lines:
 - **Architecture gate.** The script runs each `MUST NOT:` `check: <grep>` of `docs/architecture.md` on the changed
   files and prints `Architecture gate: pass | fail — <rule, file:line> | n/a`; `check: review` lines go to the verifier.

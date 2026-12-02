@@ -701,6 +701,28 @@ export function trend(cwd, plan) {
   return [...out, ...menu,`trend: ${p && c && c.open < p.open && c.new === 0 ? 'converging' : 'not converging'}`];
 }
 
+// --- Size: the diff against the plan's `Size:` estimate. Advisory only — it never changes the verdict ---
+const TEST_PATH = /(^|\/)(tests?|__tests__|spec|specs)\/|\.(test|spec)\.|\.test-d\.|_test\.go$|(^|\/)test_[^/]*\.py$/;
+export const SIZE_OVER = 1.5;
+export function sizeLine(cwd, plan, base) {
+  const folder = `${folderOf(plan)}/`;
+  const out = gitTry(cwd, 'diff', '--numstat', '--no-renames', base).stdout || '';
+  const untracked = lines(gitTry(cwd, 'ls-files', '-o', '--exclude-standard').stdout);
+  let add = 0, del = 0;
+  const count = (f, a, d) => { if (f.startsWith(folder) || f.startsWith('docs/sattva/') || TEST_PATH.test(f)) return; add += a; del += d; };
+  for (const l of lines(out)) {
+    const [a, d, f] = l.split('\t');
+    if (a !== '-') count(f, Number(a), Number(d));
+  }
+  for (const f of untracked) { try { count(f, lines(readFileSync(join(cwd, f), 'utf8')).length, 0); } catch { /* unreadable: skip */ } }
+  const n = add + del;
+  const head = `size: ${n} code lines (+${add} −${del}; tests and plan files not counted)`;
+  const m = lines(read(cwd, plan)).find((l) => l.startsWith('Size:'))?.match(/(\d+)/);
+  if (!m || Number(m[1]) === 0) return `${head} · plan has no Size estimate`;
+  const est = Number(m[1]), r = n / est;
+  return `${head} · plan Size ~${est} → ${r.toFixed(1)}× — ${r > SIZE_OVER ? `over (> ${SIZE_OVER}×): Advisory, run /simplify` : 'within'}`;
+}
+
 export function collect(cwd, plan, given, { full = false } = {}) {
   const { base, rule } = findBase(cwd, plan, given);
   const { commits, files, dirty } = taskFiles(cwd, base);
@@ -716,6 +738,7 @@ export function collect(cwd, plan, given, { full = false } = {}) {
   c.save();
   out.push(...checkLines, 'imports: not run (the verifier reads the diff)');
   out.push(...architecture(cwd, files));
+  out.push(sizeLine(cwd, plan, base));
   // a failed build or test stops the run: nothing is judged on code that does not build or pass its tests
   const failed = checkLines.filter((l) => /^(build|test): .* → fail/.test(l.split('\n')[0])).map((l) => l.split(':')[0]);
   // I-10: the sweep is not run on a failed build or test, and stays due

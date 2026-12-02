@@ -67,6 +67,13 @@ A timeout is `not run`, not a failure (limit: `SATTVA_CHECK_TIMEOUT_MS`, default
 `not run (timeout after 600 s — raise SATTVA_CHECK_TIMEOUT_MS)`). `pass (reused: …)` is a pass
 measured earlier on the same code: only this task's folder or docs/**/*.md changed since.
 
+## Size
+
+`size: <n> code lines (+a −d; tests and plan files not counted) · plan Size ~<N> → <r>× — within | over (> 1.5×): …`
+compares the diff outside tests and the plan folder (untracked files included) with the plan's `Size:` header line;
+`· plan has no Size estimate` when it has none. `over` becomes one `Advisory: size …` line in the report (the verifier
+names up to three spots) and `/simplify` in Found. It never changes a row or the verdict: a bigger diff can be right.
+
 ## Limits
 
 A suite longer than the limit: raise `SATTVA_CHECK_TIMEOUT_MS` and run collect once more. Still too long → the test

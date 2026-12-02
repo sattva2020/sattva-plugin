@@ -905,3 +905,18 @@ test('0.9.28 trend: two rules-only FAIL runs print rules menu: on this FAIL; his
   assert.ok(t.includes('ceiling: reached — 3 judged FAIL runs'), t.join('\n'));
   assert.ok(!t.includes('rules menu: on this FAIL'));
 });
+
+test('collect: size line — code lines against the plan Size estimate; tests and plan files not counted', async () => {
+  const { sizeLine } = await import('../skills/verify/scripts/collect.mjs');
+  const root = repo();
+  commit(root, { 'README.md': 'x\n' }, 'start');
+  const base = commit(root, { [PLAN]: plan() + 'Size: ~10 lines outside tests\n' }, 'docs(plan)');
+  commit(root, { 'src/a.js': 'a\nb\nc\nd\n', 'tests/a.test.js': '1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n', [PLAN]: plan() + 'Size: ~10 lines outside tests\n- [x] 1\n' }, 'feat: a');
+  put(root, { 'src/new.js': 'x\ny\n' });
+  assert.equal(sizeLine(root, PLAN, base), 'size: 6 code lines (+6 −0; tests and plan files not counted) · plan Size ~10 → 0.6× — within');
+  put(root, { 'src/big.js': Array.from({ length: 20 }, (_, i) => `l${i}`).join('\n') + '\n' });
+  assert.match(sizeLine(root, PLAN, base), /size: 26 code lines .* plan Size ~10 → 2\.6× — over \(> 1\.5×\): Advisory, run \/simplify$/);
+  commit(root, { [PLAN]: plan() }, 'drop size');
+  assert.match(sizeLine(root, PLAN, base), /· plan has no Size estimate$/);
+  assert.match(collect(root, PLAN), /^size: \d+ code lines/m);
+});
