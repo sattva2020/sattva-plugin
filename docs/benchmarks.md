@@ -58,6 +58,14 @@ attached a `Repro:` to each `wrong`, and returned an honest `FAIL` when a loggin
 A repeatable A/B of `/sattva:verify` against the same model without the plugin and with a one-line hint,
 on seeded repositories with hidden gaps, 5 runs per cell: [`benchmarks/agentic/`](../benchmarks/agentic/README.md).
 
+## Sattva vs plain Claude Code (plan + implement)
+
+Same model and effort, separate sessions, a real commit of tj/commander.js as the task, the author's 37 tests as the
+hidden check: [`benchmarks/agentic/README_COMPARE.md`](../benchmarks/agentic/README_COMPARE.md). First run, 2 runs per
+arm: all arms pass every hidden test and `npm run check`; plain writes 1.3× the author's code, Sattva 1.0–1.1×;
+Sattva costs 1.4× (plan + implement) to 2.5× (with verify). Details:
+[2026-12-02](../benchmarks/results/2026-12-02-compare.md).
+
 ## Limits
 
 - One corpus (a single monorepo) and one run per scenario; no variance estimate.
