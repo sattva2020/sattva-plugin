@@ -156,18 +156,33 @@ def seed(ws, tid, cache):
     R._git(ws, "add", "-A"); R._git(ws, "commit", "-q", "--no-verify", "-m", "base")
     return R._git(ws, "rev-parse", "HEAD").stdout.strip()
 
-UNIT_LINE = re.compile(r"^(test_\w+) \(.*?\)(?:\n.*?)? \.\.\. (ok|FAIL|ERROR|skipped.*)$", re.M)
+# the hidden module runs in a child process that prints one JSON line of failed test names: log output of the code under
+# test (a warning on a rejected code) must not be read as a test result
+UNIT_RUNNER = ("import io, json, sys, unittest\n"
+               "s = unittest.defaultTestLoader.loadTestsFromName(sys.argv[1])\n"
+               "def ids(x):\n"
+               "    return [i for t in x for i in ids(t)] if isinstance(x, unittest.TestSuite) else [x.id().rsplit('.', 1)[-1]]\n"
+               "ran = ids(s)\n"
+               "r = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(s)\n"
+               "bad = sorted(t.id().rsplit('.', 1)[-1] for t, _ in r.failures + r.errors)\n"
+               "print('\\n@@HIDDEN@@' + json.dumps({'ran': ran, 'bad': bad}))\n")
 
 def seed_hidden(ws, tid):
     """{test name: passed} from the hidden module, run verbose."""
     t = TASKS[tid]
     write(ws, {t["hidden_path"]: t["hidden"]})
     mod = t["hidden_path"][:-3].replace("/", ".")
-    r = subprocess.run([sys.executable, "-m", "unittest", "-v", mod], cwd=ws, capture_output=True, text=True, timeout=600)
+    r = subprocess.run([sys.executable, "-c", UNIT_RUNNER, mod], cwd=ws, capture_output=True, text=True, timeout=600)
     (Path(ws) / "_claude_hidden.txt").write_text(r.stdout + r.stderr, encoding="utf-8")
     names = re.findall(r"^\s*def (test_\w+)", t["hidden"], re.M)
-    got = {m.group(1): m.group(2) == "ok" for m in UNIT_LINE.finditer(r.stderr)}
-    return {n: got.get(n, False) for n in names}
+    return parse_hidden(r.stdout, names)
+
+def parse_hidden(stdout, names):
+    """{name: passed}: a test passes only when it ran and did not fail — a module that does not import runs none."""
+    m = re.findall(r"@@HIDDEN@@(\{.*\})", stdout)
+    if not m: return {n: False for n in names}
+    j = json.loads(m[-1])
+    return {n: n in j["ran"] and n not in j["bad"] for n in names}
 
 def ok_run(c, ws):
     try: return subprocess.run(c, cwd=ws, capture_output=True, timeout=900).returncode == 0
@@ -189,8 +204,21 @@ def measure(ws, tid, base):
     return {"hidden": f"{p}/{n}", "hidden_p": p, "hidden_n": n, "correct": int(n > 0 and p == n), "per": per,
             "suite": int(suite), "rules": int(rules), "code_lines": code, "test_lines": test, "files": files}
 
+def snapshot(ws, ref):
+    """Commit the working tree (untracked files too) to `ref` through a temporary index; HEAD and the index stay."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(Path(ws) / ".git" / "bench-index")}
+    g = lambda *a: subprocess.run(["git", "-c", "user.name=bench", "-c", "user.email=bench@local", *a], cwd=ws, env=env,
+                                  capture_output=True, text=True).stdout.strip()
+    g("add", "-A")
+    tree = g("write-tree")
+    sha = g("commit-tree", tree, "-p", "HEAD", "-m", ref)
+    g("update-ref", ref, sha)
+    (Path(ws) / ".git" / "bench-index").unlink(missing_ok=True)
+    return sha
+
 def checkpoint(cell, base):
-    """Score a copy of the cell, so the run goes on untouched."""
+    """Score a copy of the cell, so the run goes on untouched; refs/bench/mid keeps the tree for --rescore."""
+    snapshot(cell.ws, "refs/bench/mid")
     with tempfile.TemporaryDirectory() as d:
         cp = Path(d) / "cp"
         shutil.copytree(cell.ws, cp, symlinks=True, ignore=shutil.ignore_patterns("node_modules"))
@@ -268,6 +296,21 @@ def selftest(cache):
         p, n = map(int, r["hidden"].split("/"))
         ok(p == n > 0 and r["rules"], f"{tid}: reference passes hidden tests {r['hidden']} and the rules — "
                                      f"{r['code_lines']} code / {r['test_lines']} test lines, {r['files']} files")
+    with tempfile.TemporaryDirectory() as d:
+        ws = Path(d) / "noisy"
+        base = seed(ws, "discount-codes", cache)
+        write(ws, TASKS["discount-codes"]["ref"])
+        p = ws / "shop/discounts.py"
+        p.write_text(p.read_text().replace('    key = code.strip().upper()', '    import logging, sys\n    logging.basicConfig(stream=sys.stderr)\n'
+                     '    logging.getLogger(__name__).warning("lookup %s", code)\n    key = code.strip().upper()'))
+        m = measure(ws, "discount-codes", base)
+        ok(m["hidden"] == "10/10", f"hidden parser ignores log output of the code under test ({m['hidden']})")
+        snapshot(ws, "refs/bench/mid")
+        ok(R._git(ws, "status", "--porcelain").stdout.strip() != "" and
+           R._git(ws, "rev-parse", "-q", "--verify", "refs/bench/mid").returncode == 0, "snapshot keeps HEAD and the index, writes the ref")
+    ok(parse_hidden("x\n@@HIDDEN@@{\"ran\": [\"test_a\", \"test_b\"], \"bad\": [\"test_b\"]}", ["test_a", "test_b"]) == {"test_a": True, "test_b": False}
+       and parse_hidden("@@HIDDEN@@{\"ran\": [\"test_hidden_wins\"], \"bad\": [\"test_hidden_wins\"]}", ["test_a"]) == {"test_a": False}
+       and parse_hidden("Traceback", ["test_a"]) == {"test_a": False}, "parse_hidden")
     ok(asks("Which option do you prefer?") and asks("Approve plan / Adjust") and not asks("Done. All tests pass."),
        "question detector")
     ok(last_text([{"type": "assistant", "message": {"content": [{"type": "text", "text": "a"}]}},
@@ -279,6 +322,27 @@ def selftest(cache):
     ok(c2[c2.index("--max-turns") + 1] == "20" and c2[c2.index("--resume") + 1] == "s" and "--max-turns" not in c1,
        "--max-turns only on the cut session, --resume for answers")
     return bad
+
+def rescore(d):
+    """Recompute mid (from refs/bench/mid) and end (the cell as left) for the cells of a run, no API."""
+    d = Path(d)
+    meta = json.loads((d / "results.json").read_text(encoding="utf-8"))
+    for r in meta["results"]:
+        ws = d / r["cell"]
+        if r.get("error") or not ws.exists() or TASKS[r["task"]]["kind"] != "seed": continue
+        base = R._git(ws, "rev-list", "--max-parents=0", "HEAD").stdout.split()[0]
+        r["end"].update({k: v for k, v in measure(ws, r["task"], base).items()})
+        if R._git(ws, "rev-parse", "-q", "--verify", "refs/bench/mid").returncode == 0:
+            with tempfile.TemporaryDirectory() as t:
+                cp = Path(t) / "cp"
+                subprocess.run(["git", "clone", "-q", str(ws), str(cp)], check=True)
+                R._git(cp, "fetch", "-q", "origin", "refs/bench/mid:refs/bench/mid")
+                R._git(cp, "checkout", "-q", "refs/bench/mid")
+                r["mid"].update(measure(cp, r["task"], base))
+    (d / "results.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    table = report(meta["results"], meta["reference"])
+    (d / "table.md").write_text(f"{json.dumps({k: v for k, v in meta.items() if k != 'results'})}\n\n{table}\n", encoding="utf-8")
+    print(table)
 
 # ---------------------------------------------------------------- report
 def med(xs):
@@ -341,7 +405,9 @@ def main():
     ap.add_argument("--cache", default=str(HERE / "runs" / "_templates"))
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--rescore", metavar="RUN_DIR")
     a = ap.parse_args()
+    if a.rescore: return rescore(a.rescore)
     tids = list(TASKS) if a.task == "all" else a.task.split(",")
     arms = list(ARMS) if a.arms == "all" else a.arms.split(",")
     if a.dry_run:
