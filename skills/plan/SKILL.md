@@ -58,8 +58,10 @@ Do not skip a step: re-read the step list before you finish and confirm each app
 
 **Level.** Take it from the argument (`S` / `M` / `L`) or from what `/sattva:start` decided in this conversation.
 If it is not set, propose one by the `/sattva:start` signs and confirm once (AskUserQuestion, recommended first):
-`Level: <S|M|L> — <one-line reason>. OK / S / M / L?` Any single L sign (several user decisions, data/schema/migration,
-security/auth/payments, a module owned by others, unclear "done") makes it L.
+`Level: <S|M|L> — <one-line reason>. OK / S / M / L?` Any single L sign (several user decisions that depend on each
+other, data/schema/migration, security/auth/payments, a module owned by others, unclear "done") makes it L. Price,
+discount or tax arithmetic is not "payments", and independent business rules with short answers are M — the
+`/sattva:start` table says which is which.
 
 - **S — no plan.** Say: "this is S — make the change directly and run the check, or use `/sattva:fix` for a bug",
   and STOP. Do not write a plan file.
@@ -246,7 +248,7 @@ forbidden direction is a MUST violation like any other.
 **Risks.** `## Risks` after the Rules check line: `Could break:` / `Riskiest step:` / `Rejected alternatives:` — three
 lines on M, more allowed on L.
 
-**L touching security / auth / payments / PII** (the L sign from `/sattva:start`): add a `Threats:` block to Risks — one
+**L touching security / auth / payments / PII** (the L sign from `/sattva:start`; price or discount arithmetic is not payments): add a `Threats:` block to Risks — one
 line per threat (what an attacker or a mistake could do, where, and the task that closes it) — and add a task
 `Run /sattva:security <scope> — files: … — check: Security gate pass|warn` before the final verify. Not security → no
 block, no task.

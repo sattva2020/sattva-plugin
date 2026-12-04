@@ -53,12 +53,17 @@ Look only at what you can see cheaply (the task text, file names, one or two sea
 | Level | Signs | Route |
 |---|---|---|
 | **S** — light mode | the diff fits in one sentence; one file or a few lines; no decision for the user; behaviour is covered by an existing check | do it directly, run the check, report. No intent, no plan file. A bug → `/sattva:fix` (S mode) |
-| **M** | one obvious approach; several files; no open user decisions; no data migration, no auth/security, no other team's module | `/sattva:plan <task>` → Approve → `/sattva:implement` → `/sattva:verify` (bug: `/sattva:fix`, plan-first mode) |
-| **L** | several decisions the user owns, **or** data/schema/migration, **or** security/auth/payments, **or** a module owned by others, **or** an unclear "done" | `/sattva:intent` → `/sattva:plan <intent>` (runs `/sattva:check`) → Approve → fresh session → `/sattva:implement` → `/sattva:verify` |
+| **M** | one obvious approach; several files; no data migration, no auth/security, no other team's module; open business rules allowed when each has a short answer and they do not depend on each other (asked in one round, recorded in the plan) | `/sattva:plan <task>` → Approve → `/sattva:implement` → `/sattva:verify` (bug: `/sattva:fix`, plan-first mode) |
+| **L** | several decisions the user owns that depend on each other or set product direction, **or** data/schema/migration, **or** security/auth/payments, **or** a module owned by others, **or** an unclear "done" | `/sattva:intent` → `/sattva:plan <intent>` (runs `/sattva:check`) → Approve → fresh session → `/sattva:implement` → `/sattva:verify` |
 
 Any single L sign makes it L. Unsure between two levels → propose the higher one and say why in one line. Decisions
 already closed in a grill still count as "several decisions the user owns" — they belong in a signed intent, so the
 level stays L. Production, secrets and other people's access are L however small the code change is.
+**Not L signs by themselves:** money arithmetic inside the app (prices, discounts, tax, rounding) — "payments" means
+taking or moving money: a payment provider, card or bank data, refunds, payouts; and business rules the user answers
+one by one (which way a discount applies, inclusive or exclusive date) — that is M: ask them in one round, put each
+answer in the plan's Requirements Reconciliation with the source `user — <date>`. Size by the change once the rules
+are known: a ~50-line change in two files is M, not L.
 
 No `CLAUDE.md` in the project (root or `.claude/`)? Add one line to the answer: "No CLAUDE.md — `/sattva:setup`
 creates it (stack, commands, rules) after your yes." Do not block and do not run it; on S add nothing else.

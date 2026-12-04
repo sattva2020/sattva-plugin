@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Sizing: money arithmetic is not "payments", independent business rules are M.** `/sattva:start` and
+  `/sattva:plan` no longer make a change L because it computes prices, discounts or tax, or because the user has a few
+  rules with short answers: those are asked in one round on M and recorded in Requirements Reconciliation
+  (`user — <date>`). "Payments" means taking or moving money (provider, card or bank data, refunds, payouts).
+  Prompted by `wins.py`: a 50-line discount-code change was sized L and ran two plan checks and two security audits —
+  8× the cost of plain Claude Code for the same 10/10 result.
+
 ### Added
 
 - **Size against bloat.** The plan header gets `Size: ~<N> lines outside tests (<how estimated>) · reuse: <existing

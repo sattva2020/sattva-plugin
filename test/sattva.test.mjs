@@ -961,3 +961,8 @@ test('rush docs: README and the skills reference describe --rush', () => {
   has('docs/skills.md', '--rush');
   has('docs/skills.ru.md', '--rush');
 });
+
+test('sizing: money arithmetic and independent business rules are not L signs by themselves', () => {
+  has('skills/start/SKILL.md', 'Not L signs by themselves', '"payments" means', 'taking or moving money', 'that is M: ask them in one round');
+  has('skills/plan/SKILL.md', 'is not "payments"', 'independent business rules with short answers are M');
+});
