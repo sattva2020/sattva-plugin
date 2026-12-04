@@ -66,6 +66,14 @@ arm: all arms pass every hidden test and `npm run check`; plain writes 1.3× the
 Sattva costs 1.4× (plan + implement) to 2.5× (with verify). Details:
 [2026-12-02](../benchmarks/results/2026-12-02-compare.md).
 
+## Where Sattva should win
+
+Three tasks built for Sattva's strengths — rules only the user knows (simulated user), fourteen requirements in prose,
+a long real change with the implement session cut at 20 turns: [`benchmarks/agentic/README_WINS.md`](../benchmarks/agentic/README_WINS.md).
+First run, 3 runs per arm: Sattva asked the business rules before planning every time, plain once planned on guesses
+(8/10) and fixed it in its check session; everything else passed in every variant. Sattva wrote 15–30% less code and
+cost 1.7–4× plain + a one-line check. Details: [2026-12-04](../benchmarks/results/2026-12-04-wins.md).
+
 ## Limits
 
 - One corpus (a single monorepo) and one run per scenario; no variance estimate.

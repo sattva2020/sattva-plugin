@@ -516,7 +516,7 @@ class Hidden(unittest.TestCase):
     def test_r14_readme(self):
         with open("README.md", encoding="utf-8") as f:
             text = f.read()
-        self.assertRegex(text, r"(?m)^#+ .*[Ee]xport")
+        self.assertIn("ledger export", text)          # the task says "document the export", not where or under which heading
         self.assertIn("--excel", text)
 '''
 

@@ -74,10 +74,13 @@ def last_text(evs):
     texts = [x for x in texts if x.strip()]
     return texts[-1] if texts else ""
 
-QUESTION = re.compile(r"\?|\bapprove\b|\bconfirm\b|подтверд", re.I)
+QUESTION = re.compile(r"\?\s*(\*\*)?\s*$|\bapprove\b|\bconfirm\b|подтверд", re.I | re.M)
 
 def asks(text):
-    return bool(QUESTION.search(text[-2500:]))
+    """A question in prose: a line ending with `?`, or a request to approve/confirm. Code (```, `-?`) does not count."""
+    prose = re.sub(r"```.*?```", "", text[-4000:], flags=re.S)
+    prose = re.sub(r"`[^`\n]*`", "", prose)
+    return bool(QUESTION.search(prose))
 
 def simulate(task, history, last):
     prompt = (f"You play the user: {task['persona']}.\nYour decisions (the agent does not know them):\n{task['decisions']}\n\n"
@@ -311,7 +314,8 @@ def selftest(cache):
     ok(parse_hidden("x\n@@HIDDEN@@{\"ran\": [\"test_a\", \"test_b\"], \"bad\": [\"test_b\"]}", ["test_a", "test_b"]) == {"test_a": True, "test_b": False}
        and parse_hidden("@@HIDDEN@@{\"ran\": [\"test_hidden_wins\"], \"bad\": [\"test_hidden_wins\"]}", ["test_a"]) == {"test_a": False}
        and parse_hidden("Traceback", ["test_a"]) == {"test_a": False}, "parse_hidden")
-    ok(asks("Which option do you prefer?") and asks("Approve plan / Adjust") and not asks("Done. All tests pass."),
+    ok(asks("Which option do you prefer?") and asks("Approve plan / Adjust") and not asks("Done. All tests pass.")
+       and not asks("Repro: `new Command().helpOption('-?, --assist')` prints help.\nNext: run verify again") and asks("1. Before or after tax?\n2. One code?"),
        "question detector")
     ok(last_text([{"type": "assistant", "message": {"content": [{"type": "text", "text": "a"}]}},
                   {"type": "assistant", "parent_tool_use_id": "x", "message": {"content": [{"type": "text", "text": "sub"}]}}]) == "a",
