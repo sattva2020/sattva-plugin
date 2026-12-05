@@ -1,15 +1,15 @@
 ---
 name: optimize
-description: "Keystone: make code faster or simpler on evidence — measure before and after with the same command, keep a change only if the numbers improve beyond noise (perf), or simplify without changing behaviour with tests green before and after (simplify). Reports before → after with a median and a spread, reverts a change that is within the noise, never touches production. Use for 'optimize', 'make it faster', 'this is slow', 'simplify this code', or a performance finding from /keystone:review."
+description: "Sattva: make code faster or simpler on evidence — measure before and after with the same command, keep a change only if the numbers improve beyond noise (perf), or simplify without changing behaviour with tests green before and after (simplify). Reports before → after with a median and a spread, reverts a change that is within the noise, never touches production. Use for 'optimize', 'make it faster', 'this is slow', 'simplify this code', or a performance finding from /sattva:review."
 argument-hint: "perf <target: function, endpoint, query, page, bundle> | simplify <path>"
 allowed-tools: Read Write Edit Glob Grep Bash AskUserQuestion
 model: opus
 effort: high
 disable-model-invocation: true
 ---
-<!-- original Keystone file (MIT) -->
+<!-- original Sattva file (MIT) -->
 
-# Keystone · optimize
+# Sattva · optimize
 
 Optimization on evidence. **perf** makes one target faster or smaller and proves it with numbers; **simplify** removes
 needless code without changing behaviour and proves it with tests. A change that is not shown to help is not kept.
@@ -22,23 +22,40 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 
 **Next step (mandatory).** End the answer with a `Next:` line that names the step in a few words, then put the exact
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
-copy button on a code block. Never tag it ```bash: a `/keystone:*` command is not a shell command, and the bash tag
+copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question.
+later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
+its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+
+**Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
+menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
+and `Stop here` last. Print the report and the summary first, then ask. On a pick, **carry it out**: an option that
+continues in this session runs now — for another Sattva skill, read `${CLAUDE_SKILL_DIR}/../<skill>/SKILL.md` and
+follow it with the chosen arguments; an option that needs a clean session (`/clear` first), an irreversible external
+step (push, deploy, production) or a human action outside the chat is not run — it becomes the `Next:` command. With
+one sensible next step, or when AskUserQuestion is unavailable (`claude -p`, CI), skip the menu. The `Next:` line
+always closes the answer.
+
+**Status colors.** In the chat (not in files other tools parse) mark statuses so they scan at a glance: ✅ ok / done ·
+⚠️ not proven / warn / partial · ❌ missing / wrong / fail · ⏸️ BLOCKED · 🔄 in progress · ⏳ pending; verdicts and gates
+🟢 PASS / pass · 🟡 PASS-UNPROVEN / warn / not proven · 🔴 FAIL / fail · ⚪ n/a; severity and risk 🔴 critical / High ·
+🟠 high · 🟡 medium / Medium · 🟢 low / Low. The marker goes before the word; the word stays.
 
 **File links.** Every file you write or point the user to lives inside the session's working directory
 (the folder Claude Code runs in — in a worktree, the worktree, never the main checkout), and its link is relative to
-that directory: `[intent.md](wordpress-plugin/x/docs/keystone/<task>/intent.md)`, not relative to a nested repo or a
-subproject. A file that must live outside it gets its absolute path. Check the link before showing it: the app opens
-links only from the working directory.
+that directory: `[intent.md](wordpress-plugin/x/docs/sattva/<task>/intent.md)`, not relative to a nested repo or a
+subproject. Check the link before showing it: the app opens links only from the working directory. A file outside
+it (Claude's memory under `~/.claude`, another repository, a temp folder) is **never a link** — the app cannot open
+it and shows "file not found", and a path in `code` becomes such a link too: give its absolute path as plain
+text, without backticks. Link only a file you checked exists.
 
 Arguments: `$ARGUMENTS` = `perf <target>` or `simplify <path>`. Neither → ask which mode and which target.
 
 ## Step 0 — Project context
 
 Read, in this order, what exists: `CLAUDE.md` and `.claude/CLAUDE.md`; `docs/architecture.md`; `.claude/rules/**/*.md`
-(rules with `paths:` apply only to matching files); `AGENTS.md`. FALLBACK only when the project uses AI Factory and those
-are absent: `.ai-factory/{DESCRIPTION,ARCHITECTURE,RULES}.md` and `.ai-factory/rules/*.md`. MUST / MUST NOT lines are project
+(rules with `paths:` apply only to matching files); `AGENTS.md`. MUST / MUST NOT lines are project
 rules. Find the test command first: without a green test run there is no safe baseline — say so and ask.
 
 ## Mode perf
@@ -76,7 +93,7 @@ Markdown, not a code block: **Mode** · **Metric** · **Command** · **Before** 
 lines removed / added, tests before / after.
 
 Then the three lines `Blocked on me:` · `Changed: <files, or none>` · `Found: <other hotspots or simplifications noticed,
-not touched>`, then `Next:` (kept → `/keystone:review`; reverted → name the next candidate or stop).
+not touched>`, then `Next:` (kept → `/sattva:review`; reverted → name the next candidate or stop).
 
 ## Rules
 

@@ -1,13 +1,13 @@
 ---
 name: implement
-description: "Keystone: execute an approved plan task by task — requirement consistency gate, checkbox after every task, resume after /clear, plan drift edited in the same commit, literal BLOCKED:, line-by-line evidence report. Use only via explicit /keystone:implement [plan path]."
+description: "Sattva: execute an approved plan task by task — requirement consistency gate, checkbox after every task, resume after /clear, plan drift edited in the same commit, literal BLOCKED:, line-by-line evidence report. Use only via explicit /sattva:implement [plan path]."
 argument-hint: "[path to plan.md]"
-allowed-tools: Read Write Edit Glob Grep Bash AskUserQuestion Skill
+allowed-tools: Read Write Edit Glob Grep Bash AskUserQuestion Skill TaskCreate TaskUpdate Agent Bash(node *feedback.mjs*)
 disable-model-invocation: true
 ---
 <!-- derived from ai-factory@2.19.0 skills/aif-implement/SKILL.md (MIT); see THIRD_PARTY_NOTICES.md -->
 
-# Keystone · implement — execute the plan, keep it true
+# Sattva · implement — execute the plan, keep it true
 
 Execute the tasks of an approved plan one at a time, tick each box immediately, and keep the plan equal to what was
 built. Progress lives in the plan's checkboxes and in git, so a new session can continue after `/clear`.
@@ -18,53 +18,105 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 
 **Next step (mandatory).** End the answer with a `Next:` line that names the step in a few words, then put the exact
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
-copy button on a code block. Never tag it ```bash: a `/keystone:*` command is not a shell command, and the bash tag
+copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question.
+later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
+its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+
+**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes before the closing summary — required, also on S (skill: `implement`).
+
+**Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
+menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
+and `Stop here` last. Print the report and the summary first, then ask. On a pick, **carry it out**: an option that
+continues in this session runs now — for another Sattva skill, read `${CLAUDE_SKILL_DIR}/../<skill>/SKILL.md` and
+follow it with the chosen arguments; an option that needs a clean session (`/clear` first), an irreversible external
+step (push, deploy, production) or a human action outside the chat is not run — it becomes the `Next:` command. With
+one sensible next step, or when AskUserQuestion is unavailable (`claude -p`, CI), skip the menu. The `Next:` line
+always closes the answer.
+
+**Status colors.** In the chat (not in files other tools parse) mark statuses so they scan at a glance: ✅ ok / done ·
+⚠️ not proven / warn / partial · ❌ missing / wrong / fail · ⏸️ BLOCKED · 🔄 in progress · ⏳ pending; verdicts and gates
+🟢 PASS / pass · 🟡 PASS-UNPROVEN / warn / not proven · 🔴 FAIL / fail · ⚪ n/a; severity and risk 🔴 critical / High ·
+🟠 high · 🟡 medium / Medium · 🟢 low / Low. The marker goes before the word; the word stays.
 
 **File links.** Every file you write or point the user to lives inside the session's working directory
 (the folder Claude Code runs in — in a worktree, the worktree, never the main checkout), and its link is relative to
-that directory: `[intent.md](wordpress-plugin/x/docs/keystone/<task>/intent.md)`, not relative to a nested repo or a
-subproject. A file that must live outside it gets its absolute path. Check the link before showing it: the app opens
-links only from the working directory.
+that directory: `[intent.md](wordpress-plugin/x/docs/sattva/<task>/intent.md)`, not relative to a nested repo or a
+subproject. Check the link before showing it: the app opens links only from the working directory. A file outside
+it (Claude's memory under `~/.claude`, another repository, a temp folder) is **never a link** — the app cannot open
+it and shows "file not found", and a path in `code` becomes such a link too: give its absolute path as plain
+text, without backticks. Link only a file you checked exists.
 
 Keep going without asking while the next step needs no human decision; stop only before a destructive action, an irreversible external action, or an action outside the repository — and say which.
 
 ## Step 0: Find the plan and load context
 
-1. **Plan:** the argument is a path to `plan.md`. Without it, take the active plan. Active plan = the plan.md of the newest task folder under docs/keystone/ (or paths.specs) — newest by the date prefix of the folder name, ties broken by the plan.md modification time — whose Status is draft, approved or implementing — or `verified` with open `- [ ] R<n>.` lines in `## Release`.
-   (`paths.specs` comes from the fallback `.ai-factory/config.yaml` when the project has AI Factory.)
-   No plan found → say "No plan. Run `/keystone:start <task>` first." and STOP.
+1. **Plan:** the argument is a path to `plan.md`. Without it, take the active plan. Active plan = the plan.md of the newest task folder under docs/sattva/ — newest by the date prefix of the folder name, ties broken by the plan.md modification time — whose Status is draft, approved or implementing — or `verified` with open `- [ ] R<n>.` lines in `## Release`. A plan elsewhere (an older task folder outside docs/sattva) is used only when its path is given explicitly as the argument.
+   Plan outside docs/sattva/ → the gates and the band do not see it, so push is not closed: say so once and offer to move its folder under docs/sattva/ before going on.
+   No plan found → say "No plan." and ask with AskUserQuestion: `Size the task and plan it — /sattva:start <task>`
+   (Recommended) · `Quick change without a plan (level S)` — only when the change fits in one sentence; then follow
+   `${CLAUDE_SKILL_DIR}/../start/SKILL.md` for level S · `Show status — /sattva-status` · `Stop here`.
 2. **Status** (header line `Level: … · Mode: … · Status: …`):
-   - `draft` → STOP: "Approve the plan first (`/keystone:plan <plan path>`), then run implement."
+   - **Take the plan first.** For `approved`, `implementing` and release mode, right after reading Status and before
+     any write to `plan.md` (the `approved → implementing` edit included):
+     `node "${CLAUDE_SKILL_DIR}/scripts/owner.mjs" take <plan> --stage implement` — see "One session per plan".
+     Exit 3 → stop here, before any edit.
+   - `draft` → STOP: "Approve the plan first (`/sattva:plan <plan path>`), then run implement."
    - `approved` → set `Status: implementing` now (this edit goes into the baseline commit below).
    - `implementing` → continue (resume, Step 0.1).
    - `verified` with open `- [ ] R<n>.` lines in `## Release` → **release mode**: run only those steps, in order. Each
      external or hard-to-undo step (merge into main, push, deploy, a production job or migration) needs an explicit yes
      right before it (AskUserQuestion, one step per question); a smoke check only the human can do becomes
      `BLOCKED: needs the human`. Tick each `R<n>` after its check passes and commit the ticks as `docs(release): <slug>`.
+     Rows with `proved by R<n>` in their Reconciliation evidence cell: the check passed → append
+     `` — proved <YYYY-MM-DD>: `<check output line>` `` to that cell (the output in backticks, so a `|` in it does not
+     split the table row) and close an open `## Debt` line with the same row id
+     (`closed <YYYY-MM-DD> by R<n> check — <output line>`); the check failed or the step is `BLOCKED: needs the human`
+     → add a `## Debt` line per such row unless an open one exists (`- D<k> · <row id> · open · release R<n> check failed
+     <YYYY-MM-DD>: <output line> · prove by: R<n> check — <its check>`; a blocked step writes `release R<n> blocked
+     <YYYY-MM-DD>: <reason>` instead of `check failed …`; format in `../verify/references/ACCEPT.md`),
+     leave `R<n>` unticked and stop release mode. These plan edits go into the same `docs(release)` commit.
      Commit the ticks so far right before a push step, so that push carries them; the push's own tick stays a local
      commit that ships with the next push — say so in one line, never ask a separate push just for ticks.
-     The Status stays `verified`. Never touch `## Tasks` or code in release mode.
-   - `verified` with no open `## Release` steps / `abandoned` → STOP and say so.
-3. **Settings** are mandatory. Read the header line `Settings: tests — … · logging — … · docs — …`:
+     The Status stays `verified`. Never touch `## Tasks` or code in release mode. Before each `R<n>` run `beat`
+     (see "One session per plan").
+   - `verified` with no open `## Release` steps / `abandoned` → run
+     `node "${CLAUDE_SKILL_DIR}/scripts/owner.mjs" release --any <plan>` (drops a record a crashed run left), then STOP
+     and say so.
+   - `Pace: rush` in the header, `Status: approved` or `implementing` (never `verified` — release mode stays as it is),
+     and the first line of your prompt is not `Sattva rush stage:` → read `${CLAUDE_SKILL_DIR}/references/RUSH.md`
+     and follow it instead of Steps 1–2. A prompt that starts with `Sattva rush stage:` makes you a stage: skip this
+     item and follow this file under RUSH.md § Stage rules.
+3. **Runtime resources (worktree).** Only for `approved` / `implementing` (not release mode), once per session, as a
+   command of its own: `node "${CLAUDE_SKILL_DIR}/scripts/worktree-check.mjs" --linked-only` — a static, read-only
+   look for host ports, `container_name`, Compose project, volumes and networks that another worktree of this repo
+   also uses. One line (nothing to check) → show it or stay silent. A conflicts report → show its table and hint in
+   the chat and go on: no question, no stop — editing code in parallel is safe, only environments started at the same
+   time collide. Exit 1 → one line and go on. The final report gets `Worktree: <ok | конфликты: <ресурсы> | нечего
+   проверять>`.
+4. **Settings** are mandatory. Read the header line `Settings: tests — … · logging — … · docs — …`:
    - `tests — yes`: every task that changes behaviour gets a test in the same task.
+   - `tests — tdd`: as `yes`, but test first — write the test, run it and see it fail for the expected reason, then
+     write the code until it passes. A test that passes before the code is not a test of this task: fix it first.
    - `tests — no`: write none, unless a task lists one.
+   - `commits — task` (or no `commits` key): commit per task / `## Commit Plan` (2.6). `commits — end`: no commit
+     per task; one commit after the last task, tests and docs (2.6 rules apply to it).
    - `logging — minimal|standard|verbose`: read `${CLAUDE_SKILL_DIR}/references/LOGGING.md` only if it is not `minimal`.
-   - `docs — yes`: the documentation step before the final report is `/keystone:docs update <affected topics>`.
-4. **Project context:** read, in this order, what exists: `CLAUDE.md` and `.claude/CLAUDE.md`; `docs/architecture.md`;
-   `.claude/rules/**/*.md` (a rule with `paths:` applies only to matching files); `AGENTS.md`. Fallback only for AI Factory
-   projects without them.
-   Fallback files: `.ai-factory/DESCRIPTION.md`, `.ai-factory/ARCHITECTURE.md`, `.ai-factory/RULES.md`, `.ai-factory/rules/*.md`.
+   - `docs — yes`: the documentation step before the final report is `/sattva:docs update <affected topics>`.
+5. **Project context:** read, in this order, what exists: `CLAUDE.md` and `.claude/CLAUDE.md`; `docs/architecture.md`;
+   `.claude/rules/**/*.md` (a rule with `paths:` applies only to matching files); `AGENTS.md`.
    MUST / MUST NOT lines there override general habits. Follow the stack, import patterns, file
    placement and module boundaries they describe.
-5. **Context:** if the plan's `## Requirements Reconciliation` cites an `intent.md`, read it once — it explains *why*;
+6. **Context:** if the plan's `## Requirements Reconciliation` cites an `intent.md`, read it once — it explains *why*;
    the plan stays the source of *what* and *how*. The intent is read-only here.
-6. **Baseline first.** Run `git status`. If the plan file or the cited `intent.md` is untracked or modified and no code
+7. **Baseline first.** Run `git status`. If the plan file or the cited `intent.md` is untracked or modified and no code
    has changed yet, commit them on their own first (e.g. `docs(plan): <slug>` by the project's convention; ask the user
-   once if commits need approval) — otherwise the baseline plan is lost and `/keystone:verify` cannot measure drift. If
-   code already changed, say so in one line and continue. Other uncommitted changes (not this plan's): warn in one line
-   and continue; never stash or discard them.
+   once if commits need approval) — otherwise the baseline plan is lost and `/sattva:verify` cannot measure drift. If
+   code already changed, say so in one line and continue; the `Status: implementing` edit then goes into the first
+   task's commit. Other uncommitted changes (not this plan's): warn in one line and continue; never stash or discard
+   them. Sessions in other worktrees are not in `git status`: when the user says sessions run in parallel, run
+   `git log --oneline HEAD..main -- <this plan's files>` once and name what overlaps before the first task.
 
 ### Step 0.1: Resume / Recovery (after a break or after /clear)
 
@@ -92,9 +144,20 @@ before any work.
 Print one line per task (`[x]` / `[ ]`, number, title) and `Current task: #N`. Then execute. If the argument is a task
 number, run only that task. If the user says "status", print this and stop.
 
+**Live task list — a mirror of the checkboxes.** When `TaskCreate` is available, create the list once per session,
+right after this step: one task per open `- [ ] N.` line of `## Tasks` (subject `#N — <title>`; `[x]` tasks are not
+created; a task with `BLOCKED:` is created and stays pending, the reason in its description). In release mode the
+`- [ ] R<n>.` lines are the tasks. Then `TaskUpdate` it to `in_progress` at 2.1 and to `completed` right after the box
+is ticked at 2.5. The plan's checkboxes stay the only state: the list is never read back to decide what is done; on
+resume (Step 0.1) it is rebuilt from the plan, never reused; when the two disagree, the plan wins and the list is
+corrected. No `TaskCreate` (`claude -p`, CI) → skip the list; the progress display below is enough.
+
 ## Step 2: Execute the current task
 
-**2.1 Read the task** in full: its files, check and any cited Risks.
+**2.0 Beat.** Before each task: `node "${CLAUDE_SKILL_DIR}/scripts/owner.mjs" beat <plan> --stage implement`. Exit 3
+(`taken`) → STOP as "One session per plan" says, with no edit.
+
+**2.1 Read the task** in full: its files, check and any cited Risks. Mark its live task `in_progress`.
 
 **2.2 Run the requirement consistency gate.** Before marking a behavior-changing task in progress:
 
@@ -108,6 +171,10 @@ number, run only that task. If the user says "status", print this and stop.
 4. If behavior depends on independent selectors, states, modes, or input shapes, confirm that the task covers each
    applicable supported combination across validation, persistence, output/transition, and side effects. Do not infer a
    restriction on one dimension from a rule about another.
+5. A behaviour fixed by an accepted decision of an earlier task (an I-n or Decisions-log line of its `intent.md`, a
+   `docs/notes` record) that this plan does not supersede by name is a cited requirement too: look such decisions up
+   for the files the task touches (`search_decisions`, or a grep of `docs/sattva/*/intent.md` and `docs/notes/`) and
+   treat a clash as in 3.
 
 If an old plan lacks `## Requirements Reconciliation`, perform this gate from the task, the Original Request, project
 rules, and any authoritative sources they explicitly reference. Do not expand into unrelated research.
@@ -119,14 +186,23 @@ convention), propose the edit to the user instead of making it yourself.
 
 **2.4 Verify.** Check the code compiles/runs, verify the functionality, fix immediate issues, and run the check named in
 the task. When a representative repository artifact defines the contract, exercise that artifact through the primary
-path rather than relying only on synthetic fixtures.
+path rather than relying only on synthetic fixtures. That check proves the task, not the tree: the full suite runs once
+before the final report (Final report).
 
 **2.5 Tick the box — immediately.** Right after the task is done, change `- [ ]` to `- [x]` for that task in `plan.md`
-(use Edit). Never batch the ticks to the end; the plan is the source of truth for progress and for the next session.
+(use Edit), then mark its live task `completed`. Never batch the ticks to the end; the plan is the source of truth for progress and for the next session.
+A task whose check runs in the background is done when that check is green: tick it after the result, not before.
 
-**2.6 Commit.** Commit after each task, or at the points marked in `## Commit Plan` when the plan has one. Use a
+**2.6 Commit.** Commit after each task, or at the points marked in `## Commit Plan` when the plan has one, or once
+at the end with `commits — end` (step 3). Use a
 conventional commit message by the project's rules (`type(scope): subject`). Do not ask permission per commit unless the
-project requires it. Before every commit run `git diff --cached --stat` (see Drift).
+project requires it. Before every commit run `git diff --cached --stat` (see Drift) and `beat` (2.0); `taken` → STOP
+without the commit.
+A pre-commit hook that fails or rewrites files (line endings, formatting) leaves no commit: check `git log -1`, stage
+the rewritten files and commit again; never skip the hook.
+**Commit scope.** If the project has commitlint (`.commitlintrc*`, `commitlint.config.*`, or a `commitlint` key in
+`package.json`) with a `scope-enum` rule, use only a scope from that list — the closest one (e.g. `docs`), or no scope
+if the rule allows it; never a scope the hook rejects. No scope list → keep the Sattva scope (`docs(plan)`, `docs(release)`).
 
 ## Drift → plan in the same commit (hard rule)
 
@@ -157,6 +233,35 @@ When a planned check or a mandatory step cannot run (no DB, no network, no depen
 to the END of that task's `- [ ] N.` line (not a nested bullet). Write it literally: the word `BLOCKED`, a colon right after it, then the reason —
 `BLOCKED: smoke needs the DB`, never `BLOCKED (smoke):`; parsers count rows by the exact `BLOCKED:` prefix. A task whose
 mandatory step is blocked stays `[ ]` with `BLOCKED: <reason>` — never `[x]`. Tell the user.
+A plan task with a step only a human can do (an interactive session, a design round, work another agent finishes) gets
+`BLOCKED: needs the human — <what>` the same way; the human's result lifts it in a later run.
+
+## One session per plan
+
+implement takes the plan so that a second session (another worktree, another machine, the cloud) cannot run it at the
+same time. The record lives on the service branch `sattva/owners` (`<plan folder>.json`, pushed to origin by the
+script); the work tree, HEAD and the plan folder are not touched. Script:
+`node "${CLAUDE_SKILL_DIR}/scripts/owner.mjs" take|beat|release <plan> [--stage implement] [--force] [--any]` — one JSON
+line; exit 0 = go on, 3 = stop, 1 = error (say it in one line and go on: the guard never blocks the work by itself).
+Run every call as a command of its own and read its exit code before the next step — never chained with the task's
+work (`;`, `&&`).
+
+- `take` exit 3 → print `План <folder> ведёт <place> · ветка <branch> · <stage> с <since>, последний признак жизни
+  <beat>` and ask (AskUserQuestion): a live owner (`stale: false`) → `Стоп (Recommended)` · `Забрать план`; a stale one
+  (no beat for 2 h, `stale: true`) → `Забрать план (Recommended)` · `Стоп`. `Забрать план` → `take --force`; `Стоп` →
+  STOP, `Next:` = the same `/sattva:implement <plan>` for later. No AskUserQuestion (`claude -p`, CI) → STOP with the
+  owner message for a live and a stale owner alike: `--force` only on a human's explicit pick.
+- `beat` exit 3 (`taken: true`) → STOP: `План забрала <place> в <since> — эта сессия останавливается`; no edit, no
+  tick, no commit. Same place (folder or cloud session) and branch = the same owner, so `/clear` and resume pass.
+- `release <plan>` after the last task of the run (every box `[x]` or `BLOCKED:`, or the end of release mode) and its
+  commit.
+- A run that stops with boxes still open does not `release`: the record stays, and the next session in the same place
+  and branch takes it back.
+- Exit 1 → say it once and go on; do not retry the call: the next `beat` writes the record again when no other session
+  holds the plan.
+- `remote: "local"` with a `warning` (no origin, offline, push refused) → the mark is seen only on this machine; say
+  the warning once and go on. `SATTVA_GATES=off` → `{ "off": true }`, nothing is guarded.
+- The final report gets the line `Владелец: <remote>; <warning>` (`Владелец: off` when off).
 
 ## Final report — one line per table row
 
@@ -170,8 +275,10 @@ calls); reading the rule or the code without that check is presence → `not run
 you just printed (not from memory); `a + b + c + d` must equal `n`, and `n` must equal the number of table rows —
 recount if it does not. If the plan has no reconciliation section, say so in one line.
 
-Before the report, if `docs — yes`, run the documentation step `/keystone:docs update <affected topics>` and commit the
-result.
+Before the report, run the project's full test command once (the one `Settings:` names, else the project's test
+script) and report a red run as `fail` on the rows it covers. If `docs — yes`, run the documentation step
+`/sattva:docs update <affected topics>` and commit the result — unless a task of the plan already wrote the
+documentation `Settings:` names; then say so in one line.
 
 **Project rules learned (optional).** If the work exposed a convention the project does not state yet, you may propose up
 to 3 new rules at the end of the task. Ask once (AskUserQuestion, one option per rule plus "none") and, only on an
@@ -179,21 +286,27 @@ explicit yes, write each to `.claude/rules/<topic>.md` (`paths:` frontmatter whe
 edit an existing rule silently: a change to an existing rule is shown as a diff and needs its own yes. No yes → write
 nothing.
 
+Then `release` the plan (One session per plan) and add the line `Владелец: <remote>; <warning>`, and the
+`Worktree: …` line from Step 0, item 3.
+
 Close with the level and cost line:
 `Level: <S|M|L from the plan> · cost: $<X> (from /cost) | cost: not measured`.
 
 Before ending the turn, write every question you asked the user that is still unanswered into the plan as a section
 `## Open questions (implement)` (one bullet each); remove the section when none remain.
 
-Do not run verify yourself. If boxes remain `[ ]` without `BLOCKED:`, the Stop hook will remind you once (lift:
-`Status: abandoned` in the plan header or `KEYSTONE_GATES=off`). No summary document, no report file.
+Do not run verify yourself. If boxes remain `[ ]` without `BLOCKED:`, the Stop hook will remind you once per turn, not while a background agent runs (lift:
+`Status: abandoned` in the plan header or `SATTVA_GATES=off`). No summary document, no report file.
 
 End the report with a fixed three-heading summary, short, on top of the line-by-line report (not instead of it). It is
 followed only by the `Next:` line: decisions for a human go inside `Blocked on me:`, and the last line is
-`Next: /clear, then /keystone:verify <plan path>` (or `Next: /keystone:implement <plan path>` when tasks remain).
+`Next: /clear, then /sattva:verify <plan path>` (or `Next: /sattva:implement <plan path>` when tasks remain).
+Before it, the menu (see Choice at the end): all tasks done → `Verify in a clean session — /clear, then
+/sattva:verify <plan>` (Recommended) · `Verify now in this session` (small plan, small context) · `Stop here`;
+tasks remain → `Continue with task <n>` · `Pause here`. Release mode done → `Stop here` only, no menu.
 
 ```text
-Blocked on me: <what needs a human decision or action; next step: /keystone:verify <plan path> in a new session | none>
+Blocked on me: <what needs a human decision or action; next step: /sattva:verify <plan path> in a new session | none>
 Changed: <files / commits / status set | none>
 Found: <defects, surprises, open questions | none>
 ```
@@ -203,8 +316,12 @@ Found: <defects, surprises, open questions | none>
 After each task print a short status so the user can follow without reading the diff:
 
 ```
-✅ Completed: #3 — <task title>
-Progress: 3/7 tasks · Current task: #4 — <task title>
+✅ #1 — <task title>
+✅ #2 — <task title>
+✅ #3 — <task title>
+🔄 #4 — <task title>
+⏳ #5 — <task title> · ⏳ #6 · ⏸️ #7 BLOCKED: <reason>
+Progress: 3/7 tasks
 ```
 
 When a task cannot proceed (unclear requirement, missing dependency, failing check you cannot fix within the task):
@@ -216,7 +333,7 @@ If you deliberately interrupt the session (a pause, a question to the user), say
 <why>"; the Stop hook allows an announced interruption.
 
 Session continuity: the plan's checkboxes and the git log are the state. The user may stop at any time; in a new
-session `/keystone:implement` resumes at the first `[ ]` (Step 0.1). Suggest `/clear` rather than `/compact` between
+session `/sattva:implement` resumes at the first `[ ]` (Step 0.1). Suggest `/clear` rather than `/compact` between
 sessions on a long plan.
 
 ## Execution rules
@@ -235,7 +352,9 @@ sessions on a long plan.
 - Add tasks that are not in the plan, or skip tasks without the user's permission.
 - Mark incomplete tasks as done; a checked box is not evidence.
 - Violate the project's architecture and file-placement conventions.
-- Run `git push` or open a PR — the gate denies it until the plan is `verified`.
+- Run `git push` or open a PR — the gate denies it until the plan is `verified`. In a cloud session the work branch
+  may be pushed (the cloud keeps work only on the remote); the default branch and a PR still wait for `verified`.
+  A yes in the chat does not open it either.
 
 ## Critical rules
 

@@ -1,9 +1,37 @@
 {
-  "description": "Keystone gates: no code edits while the active plan is draft; no edits to existing tests during a fix; Stop reminder while plan tasks are open; no push/PR before /keystone:verify. Off: KEYSTONE_GATES=off.",
+  "description": "Sattva gates: no code edits while the active plan is draft; no edits to existing tests during a fix; Stop reminder while plan tasks are open; no push/PR before /sattva:verify, also through GitHub MCP tools (a cloud session may push its work branch). Off: SATTVA_GATES=off. On a side-sessions event, asks the model for /sattva:sessions (not a gate). Off: SATTVA_SESSIONS=off. Agent feedback (off by default, plugin option `feedback`; `SATTVA_FEEDBACK=off`): SessionStart adds the self-report instruction.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/skills/feedback/scripts/feedback.mjs",
+              "hook"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__.+__(create_pull_request|merge_pull_request|push_files|create_or_update_file|delete_file)$",
         "hooks": [
           {
             "type": "command",
@@ -29,9 +57,23 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/sessions-event.mjs"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
     ]
   },
   "modules": [
-    "./keystone.ts"
+    "./sattva.ts"
   ]
 }

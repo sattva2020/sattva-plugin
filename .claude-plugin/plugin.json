@@ -1,20 +1,32 @@
 {
-  "name": "keystone",
-  "displayName": "Keystone — intent-first workflow for Claude Code",
-  "version": "0.9.4",
+  "name": "sattva",
+  "displayName": "Sattva — intent-first workflow for Claude Code",
+  "version": "0.10.0",
   "description": "Intent-first workflow sized to the change: S (just do it and check), M (short plan with Risks), L (intent → plan → independent check → implement → verify). Built on Anthropic's AI-native SDLC playbook and Claude Code best practices; the plan is the spec.",
-  "repository": "https://github.com/sattva2020/keystone",
+  "author": { "name": "sattva2020", "email": "ruslan.griban@gmail.com" },
+  "repository": "https://github.com/sattva2020/sattva-plugin",
   "license": "MIT",
-  "keywords": [
-    "workflow",
-    "intent",
-    "planning",
-    "verification",
-    "sdlc"
-  ],
-  "author": {
-    "name": "sattva2020",
-    "url": "https://github.com/sattva2020"
-  },
-  "homepage": "https://github.com/sattva2020/keystone"
+  "types": "./types/index.d.ts",
+  "keywords": ["workflow", "intent", "planning", "verification", "sdlc"],
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Interface language",
+      "description": "Language of the Sattva band, buttons and toasts. auto follows Claude Code's language setting; missing translations fall back to English.",
+      "options": ["auto", "en", "ru", "de", "fr", "es"],
+      "default": "auto"
+    },
+    "feedback": {
+      "type": "boolean",
+      "title": "Agent feedback",
+      "description": "Chain skills write a short self-report on the skill text, a judge checks it; stored only on this machine in ~/.claude/sattva-feedback. /sattva:feedback shows the summary.",
+      "default": false
+    },
+    "panel": {
+      "type": "boolean",
+      "title": "Side panel",
+      "description": "The Sattva panel beside the chat (Desktop): what waits for you, child sessions, plan, checks, cost. Reads only; /sattva-panel opens it.",
+      "default": true
+    }
+  }
 }

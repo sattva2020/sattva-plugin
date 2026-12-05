@@ -1,10 +1,10 @@
-// Usage: node assets/flow.mjs assets — writes assets/flow-{dark,light}.svg: the user flow mapped onto
-// Anthropic's AI-native SDLC playbook (Plan → Design → Build → Test → Deploy → Maintain).
+// Usage: node assets/flow.mjs assets — writes assets/flow-dark.svg: the user flow mapped onto
+// Anthropic's AI-native SDLC playbook (Plan → Design → Build → Test → Deploy → Maintain). Dark only: the SVG carries
+// its own background, so it reads the same on GitHub's light and dark themes.
 import { writeFileSync } from 'node:fs';
 const out = process.argv[2];
 const T = {
   dark: { bg: '#0d1220', panel: '#151b2e', box: '#1d2540', edge: '#3b4668', title: '#f3f5fb', text: '#d6dcef', sub: '#9aa4c2', key: '#f5b83d', keyText: '#1a1300', lane: '#7c89b0', arrow: '#5b678c', lock: '#f5b83d' },
-  light: { bg: '#f7f8fc', panel: '#eceff7', box: '#ffffff', edge: '#b9c2d8', title: '#141a2e', text: '#26304d', sub: '#5b6685', key: '#e09a12', keyText: '#1a1300', lane: '#6b7799', arrow: '#9aa4bf', lock: '#b97a00' },
 };
 const F = `font-family="'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif"`;
 const M = `font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace"`;
@@ -23,12 +23,12 @@ const laneLabel = (c, y, h, label, hint) => `<rect x="40" y="${y}" width="150" h
 
 function svg(c) {
   const stages = [
-    ['Plan', 'intent.md'], ['Design', 'spec.md'], ['Build', 'plan.md → diff'],
-    ['Test', 'checks + verifier'], ['Deploy', 'merged PR'], ['Maintain', 'incident → intent'],
+    ['Plan', 'intent.md'], ['Design', 'inside plan.md'], ['Build', 'plan.md → diff'],
+    ['Test', 'checks + verifier'], ['Deploy', '## Release'], ['Maintain', 'incident → intent'],
   ];
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-label="Keystone user flow mapped onto the AI-native SDLC playbook">`;
-  s += `<rect width="1200" height="820" rx="18" fill="${c.bg}"/>`;
-  s += `<text x="40" y="46" ${F} font-size="22" font-weight="800" fill="${c.title}">How Keystone runs the AI-native SDLC playbook</text>`;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="910" viewBox="0 0 1200 910" role="img" aria-label="Sattva user flow mapped onto the AI-native SDLC playbook">`;
+  s += `<rect width="1200" height="910" rx="18" fill="${c.bg}"/>`;
+  s += `<text x="40" y="46" ${F} font-size="22" font-weight="800" fill="${c.title}">How Sattva runs the AI-native SDLC playbook</text>`;
   s += `<text x="40" y="68" ${F} font-size="12.5" fill="${c.sub}">Top: the playbook's stages (Anthropic). Below: what you type in Claude Code. Every stage ends with a committed file.</text>`;
   // playbook row
   s += `<text x="56" y="112" ${F} font-size="12" font-weight="700" fill="${c.lane}">PLAYBOOK</text>`;
@@ -39,63 +39,66 @@ function svg(c) {
     s += `<line x1="${COL(i) + W / 2}" y1="138" x2="${COL(i) + W / 2}" y2="166" stroke="${c.edge}" stroke-width="1.2" stroke-dasharray="3 3"/>`;
   });
   // start
-  s += box(c, 40, 150, 150, 52, '/keystone:start', ['sizes the task:', 'S · M · L'], true);
+  s += box(c, 40, 148, 150, 64, '/sattva:start', ['sizes the task:', 'S · M · L'], true);
   // L lane
   const yL = 180, hL = 84;
-  s += laneLabel(c, 222, 120, 'L', 'open decisions, data,');
+  s += laneLabel(c, 222, 150, 'L', 'open decisions, data,');
   s += `<text x="56" y="278" ${F} font-size="11" fill="${c.sub}">security, others' code</text>`;
   const L = [
-    ['/keystone:intent', ['grill → your answers', 'intent.md · accept'], true],
-    ['/keystone:plan', ['plan = spec · risks', 'auto /keystone:check'], false],
-    ['/keystone:implement', ['/clear, then task by', 'task · notes · Sonnet'], false],
-    ['/keystone:verify', ['fresh-context verifier', 'PASS · UNPROVEN · FAIL'], false],
-    ['git push · PR', ['gate opens only', 'after verify'], false],
-    ['/keystone:fix', ['regression-first;', 'big finding → intent'], false],
+    ['/sattva:intent', ['grill → your answers;', 'original goal kept'], true],
+    ['/sattva:plan', ['plan = spec · risks', 'auto /sattva:check'], false],
+    ['/sattva:implement', ['fresh session, task', 'by task · Sonnet'], false],
+    ['/sattva:verify', ['Sonnet runs, Opus judges', 'PASS · UNPROVEN · FAIL'], false],
+    ['release', ['implement runs R-steps;', 'merge → push on yes'], false],
+    ['/sattva:fix', ['bug: regression-first;', 'big finding → intent'], false],
   ];
   L.forEach(([t, l, hot], i) => { s += box(c, COL(i), yL + 42, W, 70, t, l, hot); if (i < 5) s += arrow(c, COL(i) + W, yL + 77, COL(i + 1)); });
-  s += lock(c, COL(1) + 4, yL + 120, 'draft: no code edits until Approve');
-  s += lock(c, COL(4) - 20, yL + 120, 'push closed until verify');
+  s += lock(c, COL(0) + 4, yL + 120, 'draft: no code edits until Approve');
+  s += lock(c, COL(3) + 4, yL + 120, 'security gate on L') + lock(c, COL(4) + 4, yL + 120, "push: this plan's commits wait for verify");
+  s += lock(c, COL(2) + 40, yL + 150, 'FAIL → /sattva:fix verify, all findings in one pass · UNPROVEN → prove or accept');
   // M lane
-  const yM = 360;
+  const yM = 390;
   s += laneLabel(c, yM, 90, 'M', 'one clear approach,');
   s += `<text x="56" y="${yM + 58}" ${F} font-size="11" fill="${c.sub}">several files</text>`;
-  const Mx = [['/keystone:plan', ['short plan, Risks;', 'settings inferred'], 1], ['/keystone:implement', ['task by task'], 2], ['/keystone:verify', ['verdict + verify.md'], 3], ['git push · PR', ['after verify'], 4]];
+  const Mx = [['/sattva:plan', ['short plan, Risks;', 'settings inferred'], 1], ['/sattva:implement', ['task by task'], 2], ['/sattva:verify', ['fresh session;', 'verdict + verify.md'], 3], ['merge · push', ['after verify + yes'], 4]];
   Mx.forEach(([t, l, i], k) => { s += box(c, COL(i), yM + 10, W, 62, t, l); if (k < 3) s += arrow(c, COL(i) + W, yM + 41, COL(i + 1)); });
   // S lane
-  const yS = 470;
+  const yS = 500;
   s += laneLabel(c, yS, 70, 'S', 'diff in one sentence');
   s += box(c, COL(2), yS + 8, W, 54, 'edit + check', ['no intent, no plan'], false);
   s += arrow(c, COL(2) + W, yS + 35, COL(3));
   s += box(c, COL(3), yS + 8, W, 54, 'report', ['Level: S · checks'], false);
-  s += `<text x="${COL(4) + 6}" y="${yS + 32}" ${F} font-size="11.5" fill="${c.sub}">a bug → /keystone:fix (S: fix now,</text>`;
+  s += `<text x="${COL(4) + 6}" y="${yS + 32}" ${F} font-size="11.5" fill="${c.sub}">a bug → /sattva:fix (S: fix now,</text>`;
   s += `<text x="${COL(4) + 6}" y="${yS + 48}" ${F} font-size="11.5" fill="${c.sub}">regression test as a new file)</text>`;
   // toolbox lane: run on demand, or pulled in by the chain
-  const yT = 560;
-  s += laneLabel(c, yT, 158, 'tools', 'on demand, or pulled');
+  const yT = 590;
+  s += laneLabel(c, yT, 168, 'tools', 'on demand, or pulled');
   s += `<text x="56" y="${yT + 58}" ${F} font-size="11" fill="${c.sub}">in by the chain</text>`;
   const TB = [
-    ['/keystone:setup', ['once per project:', 'CLAUDE.md · rules · MCP']],
-    ['/keystone:architecture', ['docs/architecture.md', '→ gate in verify']],
-    ['/keystone:docs', ['update from implement', 'when docs — yes']],
-    ['security · review', ['L: security gate;', 'review + validator']],
-    ['dockerize · ci', ['Docker, compose,', 'GitHub / GitLab CI']],
-    ['evolve · transfer', ['lessons → .claude/rules', 'after your yes']],
+    ['/sattva:setup', ['once per project:', 'CLAUDE.md · rules · MCP']],
+    ['/sattva:architecture', ['docs/architecture.md', '→ gate in verify']],
+    ['/sattva:docs', ['update from implement', 'when docs — yes']],
+    ['/sattva:security', ['OWASP 2025 · LLM Top 10', 'MCP · supply chain · IaC', 'pentest confirms on app']],
+    ['/sattva:review', ['diff + validator;', 'rules [ref] without plan']],
+    ['evolve · transfer', ['lessons → .claude/rules;', 'add <rule> · after yes']],
   ];
-  TB.forEach(([t, l], i) => { s += box(c, COL(i), yT + 8, W, 64, t, l); });
+  TB.forEach(([t, l], i) => { s += box(c, COL(i), yT + 8, W, 72, t, l); });
   const TB2 = [
-    ['/keystone:roadmap', ['milestones M-n;', 'intent → Roadmap: M-n']],
+    ['/sattva:roadmap', ['milestones M-n;', 'intent → Roadmap: M-n']],
     ['ask · reference', ['evidence-only answers;', 'docs/references/']],
-    ['/keystone:distill', ['book, docs, URL', '→ a Claude Code skill']],
+    ['/sattva:distill', ['book, docs, URL', '→ a Claude Code skill']],
     ['qa · qa-check', ['test cases → run:', 'human or agent']],
-    ['/keystone:pentest', ['confirm security', 'findings on your app']],
-    ['/keystone:optimize', ['measure before/after;', 'simplify, tests green']],
+    ['dockerize · ci', ['Docker, compose,', 'GitHub / GitLab CI']],
+    ['/sattva:optimize', ['measure before/after;', 'simplify, tests green']],
   ];
-  TB2.forEach(([t, l], i) => { s += box(c, COL(i), yT + 86, W, 64, t, l); });
+  TB2.forEach(([t, l], i) => { s += box(c, COL(i), yT + 88, W, 72, t, l); });
   // footer
-  s += `<line x1="40" y1="746" x2="1160" y2="746" stroke="${c.edge}" stroke-width="1"/>`;
-  s += `<text x="40" y="772" ${F} font-size="12.5" fill="${c.text}"><tspan font-weight="700" fill="${c.key}">Design is folded into the plan</tspan> — no separate spec.md; every plan row cites an intent line (I-n). Grill runs inside intent; check runs inside plan.</text>`;
-  s += `<text x="40" y="794" ${F} font-size="12.5" fill="${c.text}"><tspan ${M} font-weight="700">/keystone-status</tspan> any time: plan, tasks, gates and cost by stage — answered without a model call. Lift a gate: Status: abandoned or KEYSTONE_GATES=off.</text>`;
+  s += `<line x1="40" y1="780" x2="1160" y2="780" stroke="${c.edge}" stroke-width="1"/>`;
+  s += `<text x="40" y="804" ${F} font-size="12.5" fill="${c.text}"><tspan font-weight="700" fill="${c.key}">Design is folded into the plan</tspan> — no separate spec.md; every plan row cites an intent line (I-n). Grill runs inside intent; check runs inside plan.</text>`;
+  s += `<text x="40" y="826" ${F} font-size="12.5" fill="${c.text}"><tspan ${M} font-weight="700">/sattva-status</tspan> any time: plan, tasks, gates and cost by stage — answered without a model call. Lift a gate: Status: abandoned or SATTVA_GATES=off.</text>`;
+  s += `<text x="40" y="848" ${F} font-size="12.5" fill="${c.text}"><tspan font-weight="700" fill="${c.key}">Models by role</tspan> — Opus judges (intent, plan, check, the verifier) · Sonnet runs implement and verify · scripts do the mechanics (base, files, tests).</text>`;
+  s += `<text x="40" y="872" ${F} font-size="12.5" fill="${c.text}"><tspan font-weight="700" fill="${c.key}">Above the prompt</tspan> — plan and context bars, Next buttons, file links; a handoff to a clean session when the context grows.</text>`;
+  s += `<text x="40" y="894" ${F} font-size="12.5" fill="${c.sub}">Run implement and verify in a fresh session (/clear): every turn re-reads the whole context, so a stage at 500k tokens costs several times more.</text>`;
   return s + '</svg>';
 }
 writeFileSync(`${out}/flow-dark.svg`, svg(T.dark));
-writeFileSync(`${out}/flow-light.svg`, svg(T.light));

@@ -1,5 +1,5 @@
 <!-- derived from ai-factory@2.19.0 skills/aif-improve/SKILL.md (MIT); see THIRD_PARTY_NOTICES.md -->
-# Analysis procedure for `keystone:analyzer`
+# Analysis procedure for `sattva:analyzer`
 
 You are given a plan path, an optional intent path and the project-rule files. You are read-only: never edit, never run
 anything that changes state. The plan's `## Original Request` is the scope anchor; `- [x]` tasks are done and are never
@@ -99,6 +99,9 @@ Compare the plan against what you found. Use `## Original Request` as the origin
 - Incorrect file paths
 - Missing or incorrect requirement citations, unresolved source conflicts, or a
   missing `## Requirements Reconciliation` section when Step 3.4 requires one
+- A `proved by R<n>` mark in a Reconciliation evidence cell whose step `R<n>` is not in `## Release` or has no
+  `check:`, and a `proved by R<n>` mark outside the Reconciliation rows (a task, `Done means:`) — an `improvements`
+  finding whose text starts `Release ref:`.
 - Missing verification of a supported behavior combination or representative
   real artifact. Respect the plan's testing setting: add a test only when testing
   is enabled; otherwise add a runnable/manual verification step.
@@ -123,7 +126,14 @@ Compare the plan against what you found. Use `## Original Request` as the origin
 - On approval these are removed from the active plan — the same drop action as `removals` (see check Step 6). The difference is the report only: an out-of-scope task goes to its own "💡 Out of scope" section instead of being lumped into "🗑️ Removals", so the user sees a useful-but-unrelated idea before it is dropped and can choose to capture it elsewhere. The skill itself does not persist out-of-scope items anywhere.
 
 
-### Keystone categories (in addition to 4.1–4.6)
+**4.7: The user's request (when the caller passes one, not `none`)**
+Apply it to the plan. It is a dispatcher, not a group: each change it asks for becomes a finding in its natural group —
+a new task → `missing`, a reworded or expanded task → `improvements`, an explicit removal → `removals`, a
+useful-but-unrelated idea → `out_of_scope`. Mark each such finding `(from request)` and quote the request words as its
+verbatim quote. A request that contradicts the `## Original Request` or an intent line is a `goal-drift` finding quoting
+both — never a silent plan change.
+
+### Sattva categories (in addition to 4.1–4.7)
 
 **K.1: `intent-gap`** — only when an intent file is given. Take every live `I-n` (struck-through lines are dropped; an
 intent without IDs: number lines `#O1…`, `#C1…` and say so). For each decide, citing the plan line verbatim:
@@ -141,8 +151,7 @@ original goal and the header has no confirmed `Goal check: narrowed | replaced �
 `goal-drift` finding quoting both. An intent with no `## Original goal`: compare with the plan's `## Original Request`.
 
 **K.2: `rule-violation`** — read `CLAUDE.md`, `.claude/CLAUDE.md`, `docs/architecture.md` (layer dependency rules),
-`.claude/rules/**/*.md` (a rule with `paths:` applies only to files it matches), `AGENTS.md`; fallback only for AI Factory
-projects without them (fallback, if they exist): `.ai-factory/RULES.md`, `.ai-factory/rules/*.md`.
+`.claude/rules/**/*.md` (a rule with `paths:` applies only to files it matches), `AGENTS.md`.
 A plan step that breaks a MUST / MUST NOT line is a blocker. Quote the rule and the plan step. Also: the
 `Project rules check:` line missing or claiming "none" while a violation exists.
 
@@ -167,3 +176,12 @@ findings that affect correctness or the intent; no style preferences. Return the
 
 If the caller says memlab is available, run `search_decisions` for the plan's area before the rule checklist: a task
 that contradicts a prior decision, ADR or postmortem is a `rule-violation` finding citing that record (`path:line`).
+
+## Accepted decisions (always, memlab or not)
+
+Take the paths and key terms of the plan's tasks (directories, file names, tool and product names) and grep the
+accepted intents of other task folders (`docs/sattva/*/intent.md` with `Status: accepted`: their `I-n` lines and
+Decisions log) and `docs/notes/*.md` for them. A task that contradicts an accepted decision the plan does not
+explicitly supersede is a `rule-violation` finding whose text starts with
+`Decision: <intent path:I-n | note path> — contradicted by Task <n> — <how>`. Catching it here, before Approve, is
+cheaper than a verify FAIL after the code is written.

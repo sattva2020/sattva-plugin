@@ -1,0 +1,19 @@
+{"type":"user","message":{"role":"user","content":"<command-message>sattva:implement</command-message>\n<command-name>/sattva:implement</command-name>\n<command-args>docs/sattva/2026-01-01-fixture/plan.md</command-args>"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"e1","name":"Bash","input":{"command":"npm test"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"e1","content":"Error: npm test failed","is_error":true}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"e2","name":"Bash","input":{"command":"npm run lint"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"e2","content":"Error: npm run lint failed","is_error":true}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"e3","name":"Bash","input":{"command":"node build.js"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"e3","content":"Error: node build.js failed","is_error":true}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"e4","name":"Bash","input":{"command":"git status --bad"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"e4","content":"Error: git status --bad failed","is_error":true}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"r1","name":"Read","input":{"file_path":"src/a.js"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"r1","content":"ok"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"r2","name":"Read","input":{"file_path":"src/a.js"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"r2","content":"ok"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"r3","name":"Read","input":{"file_path":"src/a.js"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"r3","content":"ok"}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}
+{"type":"user","message":{"role":"user","content":"нет, не так, переделай"}}
+{"type":"user","message":{"role":"user","content":"и добавь обработку пустого ввода"}}
+{"type":"user","message":{"role":"user","content":"<command-message>sattva:verify</command-message>\n<command-name>/sattva:verify</command-name>\n<command-args>docs/sattva/2026-01-01-fixture/plan.md</command-args>"}}

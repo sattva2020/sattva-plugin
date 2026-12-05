@@ -2,20 +2,20 @@
 
 ## AI Factory 2.19.0
 
-Portions of Keystone are derived from **AI Factory** (https://github.com/lee-to/ai-factory), npm package
+Portions of Sattva are derived from **AI Factory** (https://github.com/lee-to/ai-factory), npm package
 `ai-factory@2.19.0`, licensed under the MIT License as declared in its `package.json` (`"license": "MIT"`).
 The upstream package and repository ship no LICENSE file and no copyright line (checked 2026-10-12); the
 attribution below names the project and version. If upstream adds a copyright line, it is copied here verbatim.
 
-Derived files (upstream path → Keystone path):
+Derived files (upstream path → Sattva path):
 
-| Upstream (`skills/…` in ai-factory@2.19.0) | Keystone |
+| Upstream (`skills/…` in ai-factory@2.19.0) | Sattva |
 |---|---|
 | `aif-plan/SKILL.md`, `aif-plan/references/TASK-FORMAT.md`, `aif-plan/references/ULTRA-FORMAT.md` (Required Detail Gate) | `skills/plan/SKILL.md`, `skills/plan/references/PLAN-FORMAT.md` |
 | `aif-improve/SKILL.md`, `aif-improve/references/CHECK-MODE.md`, `aif-improve/references/VALIDATOR.md` | `skills/check/SKILL.md`, `skills/check/references/ANALYZE.md`, `skills/check/references/VALIDATOR.md`, `agents/analyzer.md`, `agents/validator.md` |
 | `aif-implement/SKILL.md` (and its logging guide) | `skills/implement/SKILL.md`, `skills/implement/references/LOGGING.md` |
 | `aif-fix/SKILL.md` | `skills/fix/SKILL.md` |
-| `aif-verify/SKILL.md` | `skills/verify/SKILL.md`, `skills/verify/references/CHECKS.md`, `agents/verifier.md` |
+| `aif-verify/SKILL.md` | `skills/verify/SKILL.md`, `skills/verify/references/CHECKS.md`, `skills/verify/references/ACCEPT.md`, `skills/verify/references/AFTER-CHOICE.md`, `agents/verifier.md` |
 | `aif/SKILL.md` (project setup, without skills.sh installs and config.yaml) | `skills/setup/` |
 | `aif-security-checklist/` (SKILL.md, references, `scripts/audit.sh`) | `skills/security/` |
 | `aif-architecture/` | `skills/architecture/` |
@@ -35,6 +35,11 @@ Derived files (upstream path → Keystone path):
 
 Each derived Markdown file and script carries the comment `<!-- derived from ai-factory@2.19.0 … (MIT); see THIRD_PARTY_NOTICES.md -->` (a `#` comment in scripts);
 templates copied as-is are covered by the row of their skill.
+
+From `ai-factory@2.20.0` (same license): the coverage-first finding stage with confidence markers
+(`aif-review/SKILL.md`, `references/SEVERITY.md`, `references/VALIDATOR.md`, PR #142) and binding a PR review to its
+head SHA (`aif-review/references/PR-SOURCE.md`, PR #185), reworked without its `pr-source.mjs`, in `skills/review/` and
+`agents/review-validator.md`; those files say so in their `derived from` comment.
 
 MIT License text (applies to the derived portions):
 

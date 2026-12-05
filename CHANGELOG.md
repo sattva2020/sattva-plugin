@@ -3,6 +3,708 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.10.0] — 2026-11-28
+
+### Changed
+
+- **Renamed: Keystone → Sattva (breaking).** The plugin is now `sattva@sattva` (marketplace `sattva`), commands are
+  `/sattva:*`, the mod commands are `/sattva-status` and `/sattva-panel`, environment variables are `SATTVA_*`, task
+  folders live in `docs/sattva/`, plan owners in the branch `sattva/owners`, agent feedback in
+  `~/.claude/sattva-feedback`. The repositories are `sattva2020/sattva-plugin` (public) and `sattva2020/sattva-private`;
+  GitHub redirects the old addresses. The old names are not read any more.
+
+  Moving an existing setup:
+  1. Remove the old plugin: `claude plugin uninstall keystone@keystone`, then `claude plugin marketplace remove keystone`.
+  2. Add the new one: `claude plugin marketplace add sattva2020/sattva-plugin` (or the path of your local checkout), then
+     `claude plugin install sattva@sattva`. Set the plugin options `language`, `feedback` and `panel` again: they belong
+     to the plugin id and start from their defaults.
+  3. In each project: `git mv docs/keystone docs/sattva`; `git mv .claude/rules/keystone.md .claude/rules/sattva.md` if
+     the file exists (evolve and transfer write stage lessons there); copy the owners branch —
+     `git fetch origin keystone/owners` and `git branch sattva/owners origin/keystone/owners` (no remote:
+     `git branch sattva/owners keystone/owners`) — and publish `sattva/owners` to the remote if the old one was there.
+  4. Rename the variables in your Claude Code settings: `KEYSTONE_GATES`, `KEYSTONE_FEEDBACK`, `KEYSTONE_SESSIONS`,
+     `KEYSTONE_FEEDBACK_DIR`, `KEYSTONE_CHECK_TIMEOUT_MS` → `SATTVA_GATES`, `SATTVA_FEEDBACK`, `SATTVA_SESSIONS`,
+     `SATTVA_FEEDBACK_DIR`, `SATTVA_CHECK_TIMEOUT_MS`.
+  5. Move the feedback store: `~/.claude/keystone-feedback` → `~/.claude/sattva-feedback`.
+  6. Type the new commands: `/keystone:*` → `/sattva:*`, `/keystone-status` → `/sattva-status`, `/keystone-panel` →
+     `/sattva-panel`.
+  7. AI Factory adapter users: `ai-factory extension remove keystone-aif`, then add the adapter again from
+     `adapters/ai-factory` of the new checkout — otherwise the old `keystone-aif` blocks stay in the AI Factory skills.
+
+## [0.9.48] — 2026-11-27
+
+### Changed
+- **Stop hook asks for verify once every task is ticked.** With all tasks `[x]` and the plan still `implementing`, an
+  answer that does not name `/keystone:verify` is blocked once per turn: the work is not done before verify. The normal
+  end of implement (`Next: /clear, then /keystone:verify …`) and a session that ran `/keystone:verify` pass. Idea from
+  the completion hook of AI Factory 2.22.
+
+## [0.9.47] — 2026-11-27
+
+### Added
+- **`/keystone:evolve skills [<skill>]` — the skill text, fixed from the judge's findings.** In the Keystone repository,
+  proposes diffs to one skill's text from the judge's skill-text findings, writes them to the working branch after a yes
+  and runs the tests; decisions go to `docs/keystone/evolve-log.md` by record key. A finding whose section changed after
+  the record's version is listed as possibly fixed, not proposed. For each accepted section it also writes a
+  `CHANGELOG.md` line under `[Unreleased]` (keys only through `docs/keystone/evolve-log.md`), shown with the section's
+  diff. The feedback summary and the judge print one offer line when a skill has 3 or more such findings to take.
+
+### Changed
+- **`/keystone:verify` — rules taken from judge findings (keys in `docs/keystone/evolve-log.md`).**
+  - A failed build or test whose cause is not the change gets a line under the check — `cause: environment` or
+    `cause: red in base` — and `Next:` becomes the step that repairs the environment, or the human's decision, instead of
+    `/keystone:fix verify`. The run stays a FAIL stop.
+  - Handling of a suite longer than the limit: raise `KEYSTONE_CHECK_TIMEOUT_MS` and collect once more, then the test
+    commands the plan names; a run of another session is never `pass (reused: …)`.
+  - A restart rule: a verifier that broke off without an answer gave no verdict — resume it or start it again.
+  - The commitlint scope rule covers every verify commit, not only the PASS one.
+- **`/keystone:implement` — rules taken from judge findings (keys in `docs/keystone/evolve-log.md`).**
+  - Step 0: with code already changed, the `Status: implementing` edit goes into the first task's commit; when sessions
+    run in parallel, `git log --oneline HEAD..main -- <plan files>` once and name the overlap.
+  - A behaviour fixed by an accepted decision of an earlier task (intent I-n / Decisions log, `docs/notes`) that the plan
+    does not supersede is a cited requirement.
+  - A task check proves the task, not the tree: the full suite runs once before the final report.
+  - A task whose check runs in the background is ticked only after that check is green.
+  - A pre-commit hook that fails or rewrites files leaves no commit: re-stage and commit again, never skip the hook.
+  - A plan task with a step only a human can do gets `BLOCKED: needs the human — <what>`.
+  - A run that stops with boxes still open does not `release`; owner exit 1 is said once, without a retry.
+  - The documentation step is skipped when a plan task already wrote the docs `Settings:` names.
+  - A yes in the chat does not open the push gate either.
+
+## [0.9.46] — 2026-11-26
+
+### Changed
+- **Buttons follow the answer's `Next:` line.** The main button above the prompt, the dim suggestion, `/keystone-status`,
+  the command put into the box after `/clear` and the panel's button all take the command of the last answer's `Next:`
+  line (the code block under it, or a command in the line itself). `Next: nothing now` or a line with no slash command
+  leaves no main button. With no `Next:` line, `verify.md` decides (a fresh FAIL → `/keystone:fix verify`, PASS-UNPROVEN
+  → `/keystone:verify accept`), else the plan's status, as before.
+
+### Added
+- **Panel button in the band.** While the side panel is closed, a «panel» button next to the plan's buttons opens it,
+  with no model call.
+
+### Fixed
+- **No empty pane with `panel: false`.** A panel left open from before is closed when the session starts.
+
+## [0.9.45] — 2026-11-26
+
+### Added
+- **worktree-check** — static, read-only check for runtime resources that clash between git worktrees: host ports,
+  `container_name`, Compose project, named volumes and networks from compose files, `.env*` (`*PORT*`,
+  `COMPOSE_PROJECT_NAME`), `.claude/launch.json` and `package.json` scripts, compared across every live worktree.
+  `${VAR}` resolves from each worktree's own `.env`; what cannot be resolved is "not checked", never a conflict; secret
+  values never reach the report. `/keystone:implement` (Step 0) and `/keystone:fix` (running a fix plan) run it once in
+  a linked worktree, show the table and a hint on a conflict and go on. Manual:
+  `node skills/implement/scripts/worktree-check.mjs [--json] [--linked-only]`. No dependencies; runs nothing but `git`.
+
+## [0.9.44] — 2026-11-26
+
+### Added
+
+- Rush mode for M and L (`/keystone:start --rush`, `/keystone:intent --rush`, `/keystone:plan --rush`): the plan header
+  gets `Pace: rush`, and after Approve the chain implement → verify → fix → verify runs by itself in the same turn,
+  every stage a subagent on Opus with high effort (`skills/implement/references/RUSH.md`, `scripts/rush.mjs`). The
+  verifier judges finished tasks during implement (`## Early check (rush)`); the final verify, the gates and the
+  ceiling are unchanged. A stage runs its own agents in the foreground; the driver never relays between agents.
+  The feedback judge reads rush stage transcripts. The benchmark measures the whole chain
+  (`run.py --chain`, `--replay`).
+
+## [0.9.43] — 2026-11-26
+
+### Added
+- **Plan Settings: test-first and one commit at the end.** `tests — tdd` makes `/keystone:implement` write each test
+  first and see it fail before the code; `commits — end` replaces per-task commits with one commit after the last task,
+  tests and docs. Defaults are unchanged (`tests — yes|no`, a commit per task).
+
+## [0.9.42] — 2026-11-25
+
+### Added
+- **Side panel** (Claude Code Desktop). Who waits for you and the next command, this session's child sessions with their
+  stage and progress, the plan, the checks and the cost; minimized, one line of numbers. It opens by itself when the
+  session has a plan or child sessions, stays closed once you close it, and `/keystone-panel` opens it again. Refreshed
+  after a turn and every 30 seconds while seen, with no model call. It reads `~/.claude/sessions`, the app's list of child
+  sessions, git and plan files; nothing is sent, and only the fact of closing is stored. Off: plugin option `panel`.
+
+### Changed
+- **Cost in the band.** The title above the prompt shows the plan's measured cost: `Keystone · L · implementing · $3.20`.
+
+## [0.9.41] — 2026-11-21
+
+### Fixed
+- **Feedback: a judge line without a class keeps its text.** The fourth field counts as the class only when it is a short
+  label; otherwise the finding is stored as `unclassified` with that field as its text, and findings stored shifted
+  earlier are shown repaired in the summary (the files are not rewritten).
+- **Feedback summary: one skill section counts once.** Sections are matched to the skill's own headings (same name, same
+  step number, or a prefix — only a single match counts), so `verify § Step 3` and `verify § Step 3 — the verifier` with
+  one class are one row; the row still shows the address as first written.
+
+## [0.9.40] — 2026-11-21
+
+### Changed
+- **One sweep beside the judge on L.** The first `/keystone:verify` run of an L plan whose checks are green runs review
+  (an Opus finder plus the review validator) and `/keystone:security` once, in the same message as the verifier; all
+  findings land in one `verify.md` (`## Sweep`) and one `/keystone:fix verify` pass. Only critical review items block;
+  suggestions are `Advisory`. The sweep repeats only on `--full` or for tasks added after it; a failed build, test or
+  agent leaves it due for the next run. The judge and the sweep never see each other's output.
+- **No second review after the sweep.** A plan that had its sweep gets no `Review the diff` / `Security check` options,
+  no `/keystone:review` in `Next:` and no built-in `/code-review`; running them by hand still works.
+- **Late non-critical findings go to Advisory.** The judge adds `Impact: critical | non-critical` to every `wrong` and
+  `missing` line. After the first PASS / PASS-UNPROVEN a late non-critical one is `Late: <id> (advisory)`, outside the
+  verdict; the chat shows only `Late advisory: <k>`.
+- **BLOCKED waits for you without a judge.** A `BLOCKED` row whose evidence cell, task tail and files are unchanged is
+  carried (`carried: … — BLOCKED — waiting for you …`); with nothing else to judge the verifier is not called.
+- **A ceiling of three judged FAILs.** From the third judged FAIL run (failed builds and accept commits do not count)
+  the verifier is not called until every open finding is decided — accept, debt or back to the plan
+  (`Accepted finding by …`, `## Debt … deferred`). A plan edit or `--full` lifts it for one run. It replaces the trend menu.
+- **`--full`** brings back the old behaviour for one run: full judge, sweep due, late rule off, no ceiling, no carried
+  BLOCKED.
+- **Sweep findings stay in their run.** A critical review item and a `Security gate: fail` of the sweep belong to the
+  `verify.md` whose `## Sweep` has them; `/keystone:fix verify` takes them from there, and a later run does not carry
+  them. A sweep that failed on unchanged code runs again on `--full`. The `nothing to judge` stop prints
+  `open findings:` (findings of the last judged run that are not rows, failed gates — its `## Sweep` included); when
+  there are any, `Next:` is `/keystone:fix verify`, not `accept`.
+- **Parked rows.** A late row routed to `Late: … (advisory)` and a row accepted at the ceiling are carried without the
+  judge (`carried: … — advisory | accepted`) until their files, their plan text or a cited row change. An accepted row
+  id covers only the runs up to its accept: judged again, it is a finding again.
+
+## [0.9.39] — 2026-11-19
+
+### Added
+- **Feedback summary: coverage.** `/keystone:feedback` now has a `Coverage` section: per chain skill, in how many sessions
+  that started with feedback on the skill ran, and in how many of those its self-report was written — a skipped report no
+  longer looks like "the skill did not run". Read from the transcripts on this machine (`<config>/projects`), nothing is
+  stored. The instruction of the `SessionStart` hook carries a `plugin: <version>` line, so `--since X.Y.Z` counts only the
+  sessions of that version and later; sessions of 0.9.37 and 0.9.38 have no such line and drop out under any `--since`.
+
+## [0.9.38] — 2026-11-19
+
+### Fixed
+- **The band no longer disappears mid-task (mod).** A session's binding to its plan is also kept in the mod's store by
+  session id, so an app restart or update no longer leaves the session without status, buttons and cost. The band
+  (plan and context bars, the next-command button) now stays after every turn while the session has a plan — also
+  after a plain prompt or an answer to the agent's question; the dim suggestion in the prompt box still follows only a
+  `/keystone:<stage>` turn. A session that starts in a repo with a plan in view it has not worked with gets one dim
+  row naming that plan, with its next command as a button; the row leaves with the first prompt.
+
+## [0.9.37] — 2026-11-16
+
+### Added
+- **Agent feedback (off by default).** The plugin option `feedback` (or `KEYSTONE_FEEDBACK=on`; `KEYSTONE_FEEDBACK=off`
+  switches it off for good, the benchmarks set it) makes a `SessionStart` hook put a short instruction into the context.
+  The chain skills — start, intent, plan, check, implement, verify, fix, review — then end with a self-report of at most
+  10 lines about the skill text (unclear / deviated / guessed / extra, each `skill § section`), in the language of the
+  conversation; the chat gets one line. Records are appended to `~/.claude/keystone-feedback/<project>/feedback.jsonl`
+  (all worktrees of a repo share one folder; `KEYSTONE_FEEDBACK_DIR` moves it) — only on this machine, never sent
+  anywhere, by rule no project code, file contents or secrets (known secret patterns are masked — best effort), no automatic cleanup.
+- **`/keystone:feedback`.** `summary [--since X.Y.Z]` folds the records of all projects into repeated problems with a
+  count; `judge <plan path>` / `judge` runs the new read-only `keystone:feedback-judge` agent on the signals of the work
+  (tool errors, repeats, interrupts, verify rounds, user corrections — counted by `feedback.mjs`, no model): it confirms
+  or doubts each claim of the reports and adds what was left unsaid, with cause and class; `auto <plan path>` is called by
+  verify on M/L — once per task, only when the signals call for it. Feedback never blocks work, is not a gate and does
+  not touch the verdict.
+
+## [0.9.36] — 2026-11-15
+
+### Fixed
+- **The push gate says what it closes.** Its deny text read "push/PR is closed" for every case, while in a cloud
+  session a push of the work branch passes — agents in two live cloud runs reported the message as wrong. It now
+  names the case: "this push carries commits of `<task folder>` and is closed while …" or "a PR carrying commits of
+  `<task folder>` is closed while …" (`gh pr create` and the GitHub MCP tools alike), and in a cloud session adds that a
+  push of the work branch itself stays open.
+
+## [0.9.35] — 2026-11-15
+
+### Fixed
+- **Push gate covers the GitHub MCP tools.** The gate watched only Bash and PowerShell, so in a cloud session a PR made
+  through the GitHub MCP tools skipped it while the plan was a draft (found live, 0.9.33). A second `PreToolUse` group
+  now sends `create_pull_request`, `merge_pull_request`, `push_files`, `create_or_update_file` and `delete_file` from any
+  MCP server to the gate: a PR or a merge is judged like `gh pr create` (its head against its base), a write straight to
+  the default branch is closed while a plan is active, a write to another branch and every read tool pass. The first
+  group's matcher stays a list of exact names, so `TodoWrite` and other tools do not wake the gate.
+
+## [0.9.34] — 2026-11-15
+
+### Added
+- **One session per plan.** `/keystone:implement` and `/keystone:fix` take the plan before their first edit, so a
+  second session (another worktree, another machine, the cloud) cannot run the same plan at the same time. The owner
+  record — place (worktree folder or cloud session), branch, stage, time; no machine name, no path — lives on the
+  service branch `keystone/owners` and is pushed to origin by `skills/implement/scripts/owner.mjs` (plumbing only: the
+  work tree, HEAD, `main` and the plan folder are untouched, the push gate is unchanged). A second session stops with
+  who runs the plan and asks `Стоп` / `Забрать план`; without AskUserQuestion it stops, and `--force` is only a human's
+  pick. The owner beats before each task and commit; no beat for 2 h = stale, and taking over becomes the recommended
+  answer. A taken-over session stops at its next beat. The end of a run, `verified` and `abandoned` (verify, accept,
+  start, fix) drop the record. Of two takes on one tip exactly one wins (push without force + one retry; on the local
+  branch a CAS on the decision's snapshot). Offline or without origin the mark stays local with one warning.
+  `/keystone:sessions` does not wake a child whose plan another live session runs. `KEYSTONE_GATES=off` turns it off.
+
+## [0.9.33] — 2026-11-15
+
+### Fixed
+- **Push gate: a pushed work branch no longer hides the plan's commits.** The gate counted a push as carrying the plan
+  only when it shipped commits not yet on *any* remote branch. In a cloud session, where the work branch may be pushed
+  before verify (0.9.30), that made a later `git push origin HEAD:main` and `gh pr create` look empty, and both passed
+  while the plan was still a draft — found live on a sandbox repository with 0.9.31. What a push ships is now measured
+  against the branch it lands on (`origin/<dst>`; for a PR, the default branch); a new branch, `--all` or a repository
+  without `origin` keep the old "not on any remote" rule. Commits already on the default branch count as landed, and
+  merge commits are still skipped, so main merged into a work branch keeps its push open (0.9.32).
+
+## [0.9.32] — 2026-11-15
+
+### Fixed
+- Push gate: a merge that only combines plan-folder commits already on a remote (main merged into a task branch) no
+  longer closes `git push`; the gate counts non-merge commits not on any remote (`git log --no-merges`). A plan's own
+  unpushed commit still closes it.
+- Verify: merging main into the task branch no longer forces `delta: full`. The base is found on the first-parent line
+  (an older merged-in commit no longer moves it), `merge since the last verify` is gone, and files only a merge brought
+  are not counted — `delta: since <sha> — <k> files changed …; <m> more came in by merge (not counted)`. Rows whose
+  evidence names such a file are still judged.
+- Verify: paths written to `verify.md` (the `files:` list, `rules scope:`, Architecture gate, `accepted violations:`
+  and the `Accepted violation by …` line, changed files in the build / lint command and the check output, the
+  verifier's `file:line`) are in backticks, so Prettier via lint-staged no longer turns `__tests__` into `**tests**`;
+  findings and accepted violations read the same with or without backticks. `/keystone:setup` proposes `docs/keystone/**` in
+  `.prettierignore` when the project runs Prettier.
+- Verify: a check over the time limit says how to raise it — `not run (timeout after 600 s — raise
+  KEYSTONE_CHECK_TIMEOUT_MS)`.
+
+## [0.9.31] — 2026-11-15
+
+### Fixed
+- **The plugin passes claude.ai validation again.** claude.ai now rejects a skill whose `description` holds
+  `<placeholder>` text ("SKILL.md description cannot contain XML tags"), and one such skill blocks the whole plugin: the
+  account marketplace kept serving 0.9.29 to cloud sessions, so 0.9.30's cloud push-gate fix never reached them. Nine
+  descriptions (docs, evolve, fix, plan, qa, qa-check, reference, roadmap, security) now write placeholders as
+  `[placeholder]`; a test keeps every skill and agent description free of `<…>`.
+
+## [0.9.30] — 2026-11-12
+
+### Fixed
+- **Push gate in a cloud session.** A cloud session's VM is thrown away, so the cloud's own Stop hook asks to push the
+  work branch at the end of a turn — and the push gate closed that same push until `/keystone:verify`, leaving the
+  agent with two opposite demands. With `CLAUDE_CODE_REMOTE=true` a push whose every destination is a branch other
+  than the default one (`origin/HEAD`, `main`, `master`) now passes; a push to the default branch, `--all`/`--mirror`,
+  a detached HEAD and `gh pr create` stay closed until verify. Local sessions are unchanged. In the cloud the gate's
+  way out points to the environment's variables instead of restarting Claude Code with `KEYSTONE_GATES=off`. Found by
+  running the gates in a cloud session on a sandbox repository.
+
+## [0.9.29] — 2026-11-07
+
+### Changed
+- **A finding comes with its class.** Every `wrong` line of the verifier names `Class:` — what its defects have in
+  common — and lists every defect of the row and every place of that class in the task's files, not the first one
+  found. A failing Rules gate line keeps the violations on changed lines before ` — sites to cover:` and lists after it
+  the other places of the class one shared fix must cover, then `Class:`; the places after the label are not findings.
+- **`/keystone:fix verify` closes the whole class in one pass.** It widens the verifier's class over all task files
+  and fixes it at the shared point (or every place), runs each `Repro:` before and after, writes one new test per class
+  that is red on revert, checks its own diff against the project's MUST rules before the commit and records each finding
+  with its sites in `## Implementation notes`. A `Decision:` line gets one question that supersedes every
+  contradicted `I-n` of the earlier intent at once; the same class in two runs in a row offers a rule via
+  `/keystone:evolve` (only after a yes); a finding that needs new work is sent to `/keystone:plan`.
+- **An edit of the plan or intent judges only what it touched.** A rewritten task, a changed Reconciliation row, a
+  changed `Done means:` line or a changed `I-n` (with the rows that cite it) goes to judge; Design, Risks and other
+  text judge nothing. A struck `~~I-n~~` and the rows resting only on it are listed as `left the plan:` and never
+  judged. A full run comes back on `--full`, a moved base, a merge, rewritten history, or a changed `Level:` /
+  `Settings:` / `Authority:` line. An `ok` row on a file of a past `wrong` row is judged again even if the file did
+  not change.
+- **A failed build or test stops verify before the judge.** `collect.mjs` prints `verifier: not called — test failed`,
+  verify writes `not judged` and FAIL and sends you to `/keystone:fix verify`; a timeout or a failing lint does not
+  stop it.
+
+### Added
+- **Late findings.** A row that was `ok`, whose files did not change, and is `wrong` now is marked on a `Late:` line
+  of the verdict and as ` · late <l>` in the run history; the verdict stays FAIL.
+- **Rules menu and an accepted violation.** Two FAIL runs in a row that rest only on Rules gate lines bring a menu at
+  once: fix the whole class and verify once more, or accept the violation consciously. Accepting writes
+  `Accepted violation by <name> <date>: rule <source> — <file:line>; …` into `verify.md`; only those places stop being
+  findings, a new place of the same rule fails again, and the Security gate is never accepted this way.
+
+## [0.9.28] — 2026-11-07
+
+### Added
+- **`/keystone:sessions` — child sessions get sorted out.** A main session that started side sessions gets one report
+  in three groups with links: **Archived** (finished: idle, branch merged into its base, no uncommitted files, and in
+  its own worktree no git-ignored files such as `.env`; `unarchive_session` brings one back), **Messaged** (an idle
+  unfinished session gets one fixed message with the step an agent can do itself: implement, verify, `fix verify`,
+  commit) and **Waiting for you** (merge, push, release, accept, approve, a failed turn, a refused archive — with a
+  one-line reason). The decision is mechanical (`skills/sessions/scripts/triage.mjs`: git + plan files); a session's
+  plans are only its unmerged commits and uncommitted files. Only this session's family (`linked: true`) is touched;
+  the same step is never sent twice. Without session tools (CLI, `claude -p`) it shows the same sort for the worktrees,
+  read-only.
+- **Runs by itself.** A `UserPromptSubmit` hook (`hooks/sessions-event.mjs`) asks for the sort when the app reports on
+  side sessions; `KEYSTONE_SESSIONS=off` turns it off (independent of `KEYSTONE_GATES=off`).
+
+## [0.9.27] — 2026-11-04
+
+### Added
+- **Rows proved by a release step.** A Reconciliation row whose evidence says `proved by R<n>` is `pending R<n>` in
+  verify when step `R<n>` of `## Release` is still open: no accept is needed, PASS is possible, and the final report
+  lists it under `Pending:`. An `I-n` resting on such rows gets the same status. `collect.mjs` checks the marks
+  mechanically and prints `release refs:`; a mark whose step is missing or has no `check:` is `wrong` in verify and a
+  `Release ref:` finding in `/keystone:check`.
+- **Release mode closes them.** `/keystone:implement` on a verified plan writes ` — proved <date>: <output>` into the
+  row when the step's check passes; when it fails, the row goes to the plan's `## Debt`.
+- **Debt after accept.** `/keystone:verify accept` also writes one `## Debt` line per accepted row (id, date, who, what
+  would prove it). `/keystone:qa` makes a `Covers: D<k>` case for each open line, `/keystone:qa-check` closes the line
+  when that case passes, and `/keystone:verify accept D<k> <proof>` closes one by hand after a confirmation. Open debt
+  shows in the plan and in the final reports of verify and qa-check; the plan stays `verified`. Editing `## Debt` never
+  makes verify run in full. Old accepts are not migrated.
+
+## [0.9.26] — 2026-11-04
+
+### Changed
+- **verify judges only what changed.** From the second run `collect.mjs` compares with the last committed `verify.md`:
+  rows proved `ok` whose files did not change are carried into a new `## Carried` section with the sha of the run that
+  proved them; the verifier gets only their ids, never their past verdicts or evidence, and judges the rest. Build and
+  tests always run. A full run comes back on `/keystone:verify <plan> --full`, a moved base, a merge, rewritten history,
+  a changed plan task or intent, or a failing check; a timed-out check sends test-backed rows back to the judge. Changed
+  project rules widen the Rules gate to all task files.
+- **Advisory and Minor.** A finding on a line the task did not add or change is `Advisory:`, a wording-only one (comment,
+  name, docs) is `Minor:`; both stay in `verify.md`, never fail the verdict, and `/keystone:fix verify` leaves them.
+  Strict L is unchanged: TODO / FIXME / HACK, lint warnings and undocumented env variables stay `wrong`.
+- **Decisions first.** The verifier prints `Decisions:` before every other row, and `/keystone:check` now greps accepted
+  intents and `docs/notes/*.md` for a contradicted decision before Approve, with or without memlab.
+- **Trend after the third FAIL.** `collect.mjs --history` counts open, new and closed findings per run and the cost of
+  each verify + fix cycle (from the mod's cost line); from the third FAIL verify shows the table, says whether the loop
+  converges, and offers `Fix every finding` or `Stop and decide` (narrow the intent or abandon the plan).
+
+## [0.9.25] — 2026-11-01
+
+From an audit of 79 real sessions across 10 projects: gates stop blocking the wrong push, and the cost meter and verify's
+checks stop misreporting.
+
+### Fixed
+- **Push gate follows the command to its repository.** `cd <dir> && git push`, `X=<dir>; git -C "$X" push` (also
+  PowerShell's `$X = …`), Git Bash `/e/…` paths and a quoted `-C` path with a space. Before, a push to another repository
+  was closed by this one's plan, and `git -C "path with space" push` was not seen as a push at all.
+- **Honest deny reason.** When git cannot say what a push ships, the gate stays closed and says so, instead of telling you
+  to verify a plan that may have nothing to do with it.
+- **Stop hook keeps your answer.** The reminder asked for one line, which replaced the answer and its `Next:`; it now asks
+  to add only `Next: nothing now — waiting for <what>`. No reminder while a background agent or command has not reported.
+- **Draft gate allows `docs/notes/`**: decision records go with the change they explain.
+- **Cost meter.** An answer to a menu or a question keeps paying into the current stage while the session has a plan;
+  it used to land in `other`.
+- **verify: a check over the time limit is `not run`, not `fail`**, so it reads `not proven`. The limit is
+  `KEYSTONE_CHECK_TIMEOUT_MS` (default 10 min).
+
+### Changed
+- **verify reuses a pass on the same code.** Only this task's folder or `docs/**/*.md` changed since → `pass (reused: …)`
+  instead of minutes of the same tests. A failure or a timeout is always measured again.
+- **Plans outside `docs/keystone/`.** A new plan always goes under it; implement and verify say once that the gates and the
+  band do not see a plan elsewhere.
+
+## [0.9.24] — 2026-10-29
+
+Review stops hiding the bugs it is unsure about, and a PR review reads the PR's own code. Both come from AI Factory 2.20.0.
+
+### Changed
+- **`/keystone:review` — coverage over filtering** (AI Factory #142). The reviewer reports every issue it finds,
+  including uncertain and minor ones; an unsure finding stays in Critical or Suggestions by its impact and ends with
+  `(confidence: low|medium)`. Before, a finding without a Repro went straight to `Unconfirmed` and the validator never
+  saw it. Now only the validator moves items to `Unconfirmed`; a confirmed item loses its marker, a refuted one is
+  dropped, and a marker left unresolved (validator failed) makes `Gate: fail` with a re-run instead of a guessed verdict.
+- **`/keystone:review` PR mode is pinned to the head commit** (AI Factory #185, without its `pr-source.mjs`). It keeps
+  `headRefOid` / `baseRefOid`, reads surrounding code with `git show <head>:<path>` or the GitHub API at that SHA instead
+  of the local checkout (which may be another branch), passes those excerpts to the validator, re-checks the head after
+  the review (moved or unknown → at least `warn`) and prints a `Sources:` line.
+
+## [0.9.23] — 2026-10-27
+
+The «Кэш остыл» band no longer piles up on itself.
+
+### Fixed
+- **«Кэш остыл» band layout.** The warning text gets its own line; «Начать чисто», «Записать и начать» and × sit
+  on the line below. Before, all of them shared one wrapping row, so the text took two lines and × fell onto a line
+  of its own.
+- **One handoff offer at a time.** While the cold-cache band is shown, «Передать / Позже» next to the context bar
+  is hidden — «Записать и начать» starts the same handoff.
+
+## [0.9.22] — 2026-10-27
+
+Evolve stops turning accepted fixes into rules: every lesson is judged on what the record shows it did.
+
+### Changed
+- `/keystone:evolve` judges every prevention point before it becomes a rule (idea from Google Research's Harness²
+  experience reflector): a `Verdict` column in the registry — `helped`, `hurt`, `no observed effect`, `confounded`
+  (preferred when nothing isolates the action; a `## Prevention` line alone is intent, not evidence). A rule rests on
+  `helped` rows or a recurring pattern; confounded-only points are narrowed or declined. Each proposal names its `Cue`
+  (the shape of situation it fires on) and `Confidence`; when nothing qualifies the report says
+  `NO_ENTRY — <why>` and writes no rule.
+
+## [0.9.21] — 2026-10-26
+
+The mod speaks the user's language: English by default instead of hard-coded Russian.
+
+### Added
+- Plugin option `language` (`/config` → keystone → Interface language): `auto` (default), `en`, `ru`, `de`, `fr`, `es`.
+  `auto` follows Claude Code's own `language` setting (`russian`, `Deutsch`, `français`…, any case); anything else is
+  English.
+- `hooks/i18n.ts`: one table of the mod's words for people; English is required for every string, a missing
+  translation falls back to English. de/fr/es are machine translations, open to fixes.
+
+### Changed
+- The band (plan and context bars, «Hand off» / «Later», the cold-cache row), the `status` chip and the mod's toasts
+  are English unless another language is chosen.
+- The handoff prompt sent to the agent is English in every interface language; the `KEYSTONE HANDOFF READY` marker is
+  unchanged.
+
+## [0.9.20] — 2026-10-26
+
+Return after a pause without re-reading the whole history.
+
+### Added
+- **«Cache went cold» band.** Claude's prompt cache lives up to an hour; after that the next answer re-reads the whole
+  context at full price. When the last main-loop turn is 55+ minutes old, the session works with a plan and the context
+  is 30k or more, the band offers **Start clean** — `/clear` with no model turn, the plan's next command in the box
+  (only what the plan does not hold is lost) — or **Save and start**, the usual handoff (one re-read, the agent
+  updates the plan, then `/clear`). The band goes away with any sent prompt. A reload or a resume finds the pause
+  through the time kept in the plugin store per session id.
+- Docs: leaving for more than an hour → `/keystone-handoff` beforehand, while the cache is warm.
+
+## [0.9.19] — 2026-10-18
+
+Token diet for `/keystone:verify`. The 2026-10-16/17 benchmark showed the verify run itself — not its verifier —
+spending ~78% of a cell's cost, with the verifier's report generated three times and the whole run on Opus.
+
+### Changed
+- **verify writes the report once.** The verifier's output goes into `verify.md` as it came; the chat gets only the
+  final report (verdict, counts, open rows, `Unconfirmed:`, context drift, status, the three-line summary, `Next:`),
+  not the line-by-line report again.
+- **Model roles.** The verifier agent stays the judge on Opus; the verify run itself (orchestration) moves to Sonnet;
+  the fixed mechanical steps — the diff base, this task's commits and files, build / test / lint by `CHECKS.md`, the
+  Architecture gate's grep checks — run as one script, `skills/verify/scripts/collect.mjs`, so no model spends tokens
+  on them. `/keystone:start` names models by role (judge, orchestrator, mechanics: a script, or Haiku when an LLM must
+  read or look up); the Claude aliases stay in the `model:` frontmatter.
+- **Shorter verify skill.** `accept`, the gates, what to do after the Step 6 choice and the context-drift details moved
+  to `references/ACCEPT.md` and `references/AFTER-CHOICE.md`, read only when needed; `CHECKS.md` is no longer read during
+  a run. What a verify loads went from ~28.3k to ~21.6k bytes.
+
+- **Flow diagram brought up to date and dark only** (`assets/flow-dark.svg`, its own background, so it reads the
+  same on GitHub's light and dark themes, in raw links and in other Markdown viewers; `flow-light.svg` is gone): Design
+  lives inside plan.md, the push gate closes only this plan's commits, verify shows Sonnet running and Opus judging and
+  the UNPROVEN path, implement and verify in a fresh session, model roles, `evolve add`.
+
+### Added
+- **Benchmark before/after:** a `keystone-base` arm runs `/keystone:verify` from another Keystone checkout
+  (`--base-plugin-dir`), `--ref <arm>` takes the ratios against any arm, and an `out` column shows output tokens
+  (subagents included). The before/after run was stopped at 23 of 60 cells, so there is no results file; the partial numbers
+  (turns 3 vs 8, cost about the same — the Opus verifier is most of the bill) are in the plan's Implementation notes.
+
+## [0.9.18] — 2026-10-18
+
+Gaps found by comparing `/keystone:security` with the 163 code-audit skills of Anthropic-Cybersecurity-Skills
+(`docs/research/2026-10-18-security-vs-cybersecurity-skills.md`).
+
+### Fixed
+- **SSRF** — the private-range block list names `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`, `fe80::/10`,
+  IPv4-mapped addresses; only `http`/`https`; redirects re-checked.
+- **One severity for `pull_request_target` + PR-head checkout** (critical, as in `SUPPLY-CHAIN.md`); expression injection stays high.
+- **Images pinned by digest** — a tag only is medium `[no-image-digest]`, like an unpinned action.
+- **Grep starters** — action pinning catches numeric tags, branches and short SHAs; `npm install` at the end of a line; the MCP
+  starter no longer flags pinned `npx -y pkg@1.4.2`; `uvx pkg@x.y.z` / `uvx --from 'pkg==x.y.z'` as the safe form.
+- **Prompt injection examples** — separate roles are hardening, no longer marked SAFE; the key-redaction regex covers
+  `sk-proj-`, `sk-ant-`; external text is stripped of zero-width, bidi and Unicode tag characters; LLM09 has its own section.
+- **Two grep starters carried a backspace instead of `\b`** (code-injection starter, key regex); a test now forbids control characters.
+- **`audit.sh`** — Python (`pip-audit`), Rust (`cargo audit`) and Go (`govulncheck`) dependencies are audited or reported
+  `UNASSESSED`, never a silent pass; console / raw-error scan covers the whole tree, not only `src/`; `.gitignore` counts only a
+  line that ignores `.env` and warns on `!.env`; `gitleaks git` (8.19+) with a fallback to `detect`; placeholder words are matched
+  against the found value, not the whole line.
+- `git filter-branch` → `git filter-repo` in the secret-rotation advice.
+
+### Added
+- **A04:2025 Cryptographic Failures** (`crypto`): ECB, DES/3DES/RC4, weak randomness for secrets, IV/nonce reuse, RSA < 2048 and
+  PKCS#1 v1.5, PBKDF2 below the OWASP count, hardcoded keys, TLS verification disabled.
+- **A09:2025 Logging** (`logging`): secrets in logs, log injection, security events not logged.
+- **Auth**: JWT algorithm confusion and `kid`/`jku`/`x5u`/`jwk` header trust, weak HS256 secrets; OAuth 2.0 / OIDC
+  (`redirect_uri`, PKCE, `state`/`nonce`, single-use code, `iss`/`aud`, implicit flow); account enumeration.
+- **API and injection classes**: XXE, prototype pollution, mass assignment, GraphQL limits and field authorization, open redirect,
+  CORS with credentials, WebSocket origin, Host header in reset links, rate limits keyed on `X-Forwarded-For`.
+- **`references/IAC.md`** (`iac`): Dockerfile, Kubernetes / Helm, Terraform / CloudFormation.
+- **The project's own MCP server** in `AGENT-MCP.md`: instructions in tool descriptions, unauthenticated transport, `file://` in
+  fetch tools, loose arguments, fail-open confirmation, no call log, toxic flows. **Model weights** in `SUPPLY-CHAIN.md`;
+  `workflow_run` artifacts and `persist-credentials`; concrete dependency-confusion patterns.
+- `MAPPING.md` rows for every new class; each CWE id checked on cwe.mitre.org.
+
+## [0.9.17] — 2026-10-17
+
+### Changed
+- **Keystone no longer reads or writes AI Factory's `.ai-factory/` folder.** Plans and intents live only in
+  `docs/keystone/<date>-<slug>/`; skills, agents and hooks drop every `.ai-factory/*` fallback (`paths.specs`,
+  `config.yaml`, `DESCRIPTION.md`, `RULES.md`, `rules/`, `plans/`, `patches/`, `qa/`, `references/`, `ROADMAP.md`).
+  Project rules come from `CLAUDE.md`, `.claude/rules`, `docs/architecture.md` and `AGENTS.md`. An older plan outside
+  `docs/keystone` still works when its path is given explicitly; the gates and the status band see only
+  `docs/keystone`.
+
+### Fixed
+- **Every file link is checked.** The mod resolves each link and file path in an answer: an existing file inside the
+  session folder becomes a working relative link, a stray leading `../` is repaired when the file exists without it,
+  and a link or a code path to a missing or outside file never stays a link — it is shown as plain text (Desktop turns
+  a path in inline code into a link by itself, so code is not enough). The File links rule in every skill says the
+  same and asks to link only a file that was checked to exist.
+
+## [0.9.16] — 2026-10-17
+
+### Changed
+- **The active plan belongs to the session that works with it.** A plan is a session's once it ran
+  `/keystone:<stage>` naming the plan's folder (`implement` / `verify` with no argument take the newest plan) or edited
+  a file in that folder; the gates read this from the session transcript, the mod keeps it in its session state. Any
+  other session in the repo gets no Stop reminder, no draft lock on code edits, no status line, buttons or handoff
+  offer, and its turns are not billed to the plan; `/keystone-status` there names the repo's plan and the command that
+  takes it over. The push gate stays repo-wide. Keystone stages run before the session had a plan (start, intent,
+  plan before plan.md exists) are billed to it once it has one.
+- **Plan choice is the same in the gates and the mod:** the newest task folder whose plan.md is in view (active, or
+  verified with open `## Release` steps). A newer folder with only an intent no longer hides an implementing plan.
+- **Band above the prompt:** a plan progress bar and a context bar (real bars on Desktop, block glyphs in the
+  terminal); the handoff buttons sit on the context bar; commands show as short chips, the full command with its plan
+  path fills the box.
+
+### Fixed
+- After a plain prompt the stage resets: no buttons after unrelated turns, and their cost is no longer billed to the
+  last Keystone stage.
+- The plan's next command now really replaces the engine's suggestion (a shadowed variable kept it from ever doing so).
+- On L with a `Threats:` block, the band offers `/keystone:security` before `/keystone:verify`, as verify's Security
+  gate needs.
+
+## [0.9.15] — 2026-10-17
+
+### Fixed
+- **Dead links to files outside the session folder.** The Desktop file pane opens only files inside the session's
+  working directory, so a link to Claude's memory (`~/.claude/projects/.../memory`), another repository or a temp
+  folder showed "file not found" although the file existed. The mod now draws such a link as the path in code
+  (copyable), keeping a label that says more than the path; the File links rule in every skill says the same: a file
+  outside the working directory is never a link, only its absolute path in code.
+
+## [0.9.14] — 2026-10-16
+
+### Added
+- **evolve add:** `/keystone:evolve add <rule text>` writes one rule you dictate, the missing half of AI Factory's
+  `/aif-rules`: English imperative wording (always / never → `MUST` / `MUST NOT`, so `review rules` and the verifier
+  check it), dedupe against every loaded rule (covered → nothing written, partial → a diff, conflict → you choose), an
+  existing or new `.claude/rules/<topic>.md`, `paths:` globs checked to match files, written only after the diff and a
+  "yes", logged in `docs/keystone/evolve-log.md`.
+
+## [0.9.13] — 2026-10-15
+
+### Fixed
+- **Push gate:** a redirection after the push (`2>&1`, `> log`) was read as a ref, `git log` failed on it and the gate
+  stayed closed; redirections are cut before the refs are read. 0.9.12 was never published — 0.9.13 ships it.
+
+## [0.9.12] — 2026-10-15
+
+### Added
+- **verify:** the verifier lists every test the diff loosened (deleted or skipped asserts, exceptions added to a
+  pattern, looser matchers, text that meets a test's wording but not its meaning) as `Weakened test:` — a green run says
+  nothing about a loosened test, so an untied one keeps the verdict at PASS-UNPROVEN until you accept it. It also greps
+  accepted intents of earlier tasks and `docs/notes` for decisions the change contradicts; a `Decision:` line is a FAIL
+  unless this task's plan supersedes that decision. Both come from 0.9.10, which loosened a test and broke an accepted
+  decision with every test green.
+
+### Fixed
+- **Push gate:** it closed every push while the newest plan of the repo was active, so another session's unfinished
+  plan blocked unrelated releases (0.9.10 and 0.9.11 had to be pushed by hand). Now a push is closed only when a commit
+  it ships, not yet on any remote, touches the active plan's task folder — implement commits the plan with every task,
+  so the plan's own work stays gated. The refs come from the command (`git push <remote> <src>[:<dst>]`, `--all`,
+  `-C <dir>`); an unknown ref keeps the gate closed.
+- The gate hint no longer says "run with KEYSTONE_GATES=off" as if a command prefix worked: the hook reads Claude
+  Code's own environment, so it has to be set before Claude Code starts.
+
+## [0.9.11] — 2026-10-15
+
+### Removed
+- **0.9.10 was a mistake in direction, reverted here:** plan, implement, fix, verify, review and check (with the
+  verifier and the analyzer) read AI Factory's per-skill files `.ai-factory/skill-context/*/SKILL.md` on every run, and
+  security and verify's Security gate read `.ai-factory/SECURITY.md`. That made Keystone's stages depend on another
+  tool's internal files. Stages again read only Keystone's own files (`.claude/rules`, `docs/keystone/security-ignores.md`).
+
+### Changed
+- Tests are strict again: no `/aif-` anywhere in skills, and no skill or agent mentions `skill-context` or
+  `.ai-factory/SECURITY.md`.
+
+### Kept from 0.9.10
+- **Commit scope:** implement, intent, plan, fix, verify and setup pick a scope allowed by a commitlint `scope-enum`.
+
+## [0.9.10] — 2026-10-15
+
+### Added
+- **AI Factory lessons:** plan, implement, fix, verify (and the verifier's Rules gate), review and check (and the
+  analyzer) read `.ai-factory/skill-context/aif-<stage>/SKILL.md` when it exists — plan → aif-plan, implement →
+  aif-implement, fix → aif-fix, verify → aif-verify, review → aif-review, check → aif-improve. Not a fallback: it is
+  read next to `.claude/rules`, and its MUST / MUST NOT lines are project rules.
+- **security:** the ignore-list of an AI Factory project, `.ai-factory/SECURITY.md`, is read together with
+  `docs/keystone/security-ignores.md` (by the audit and by verify's Security gate); `ignore` writes where the project
+  already keeps its ignores.
+- **Commit scope:** implement, intent, plan, fix, verify and setup read a commitlint `scope-enum`
+  (`.commitlintrc*`, `commitlint.config.*`, `commitlint` in `package.json`) and pick an allowed scope instead of
+  `docs(verify)` and the like.
+
+### Changed
+- The I-15 leftovers test allows `/aif-` only inside the path `skill-context/aif-…`.
+
+## [0.9.9] — 2026-10-15
+
+### Added
+- **implement:** a live task list (TaskCreate / TaskUpdate) mirroring the plan's open checkboxes — `in_progress` when a
+  task starts, `completed` right after its box is ticked. The checkboxes stay the only state; the list is rebuilt from
+  the plan on resume.
+- **review rules:** `/keystone:review rules [ref]` checks only the MUST / MUST NOT rules over the diff, without a plan
+  (S changes): one line per rule with every violating `file:line`, as in the verifier's Rules gate, plus
+  `Suggested rule updates` that `/keystone:evolve` takes from the same session.
+- **fix:** past lessons before any code change — memlab `search_decisions` on the area, the matching `.claude/rules`
+  from evolve, or the 10 newest fix plans' Root cause / Prevention; a `Lessons:` line in task 1's evidence.
+- **check:** a free-text request after the paths (`/keystone:check <plan> <request>`), routed into the usual finding
+  groups and marked `(from request)`; the run ends with `Plan refined: N added / M changed / K removed`.
+- **verify:** a context-drift question when the diff makes `docs/architecture.md`, `CLAUDE.md` or `.claude/rules`
+  stale, offering the owning command (architecture / setup / evolve); `Context drift:` line in the final report.
+
+### Changed
+- The I-15 leftovers test allows `TaskCreate` / `TaskUpdate` in implement only (TaskList / TaskGet stay out: the
+  list is never read back as state).
+
+## [0.9.8] — 2026-10-15
+
+### Added
+- **A menu at the end of every stage, as in AI Factory.** Every skill ends with an AskUserQuestion menu when more than
+  one next step makes sense (recommended first, `Stop here` last), and the picked option is carried out in the same
+  session; a step that needs `/clear`, a push or production becomes the `Next:` command instead.
+- **verify:** `Fix directly here` and `Fix critical only` on FAIL (the fix skill's rules apply, then verify runs again);
+  review / security / push on a plain PASS. **fix:** `verify critical`; a Yes/Skip menu for the extra regression test.
+  **implement:** a menu at the end (verify in a clean session / now / continue) and when there is no plan.
+- **Status colors** in chat reports: ✅ ⚠️ ❌ ⏸️ 🔄 ⏳ for rows and tasks, 🟢 🟡 🔴 ⚪ for verdicts and gates,
+  🔴 🟠 🟡 🟢 for severity and risk (security, review, roadmap check, implement progress, fix summary).
+
+### Fixed
+- **check:** the validator's `Group:` field allowed four of the seven groups, and `goal-drift` was missing from the
+  numbering order, so `intent-gap`, `rule-violation` and `goal-drift` replies could be read as malformed.
+
+## [0.9.7] — 2026-10-15
+
+### Changed
+- **Verify ends with a choice, as AI Factory's verify does.** After a FAIL, PASS-UNPROVEN or PASS with release steps,
+  verify opens an AskUserQuestion menu with the recommended option first, instead of a single `Next:` command. For
+  PASS-UNPROVEN a `Prove now: <check>` option comes before accept; a read-only check runs in the same turn, and
+  choosing accept is the accept confirmation.
+
+### Fixed
+- **Accept offered before a security check.** With open rows about RLS, grants, auth or permissions, accept is never
+  the recommended option.
+- **Security gate `n/a` on RLS changes.** A diff that changes RLS policies, grants, auth or permission checks is a
+  security change even when the plan has no `Threats:` block; without a `/keystone:security` run the gate is
+  `not proven`.
+
+## [0.9.6] — 2026-10-15
+
+### Fixed
+- **verify → fix → verify loop.** The verifier's Rules gate reported a single `rule, file:line`, so each verify run
+  surfaced one violation (a different one each time on the same code) and each cost another fix and verify round. The
+  Rules gate now gives one `rule …` line per project MUST / MUST NOT rule with every violating `file:line`.
+  `/keystone:fix verify` reads the FAIL `verify.md` and fixes every finding in one pass; a FAIL and a re-run of verify
+  on unchanged code both point to it instead of another verify.
+- **Plan not found after `/clear`.** A session that worked in another repository (after `cd`) wrote the plan there but
+  gave `Next:` with a path relative to that repository; the fresh session starts in its own working directory and found
+  nothing. Every skill now gives a path in the `Next:` command that opens from the session's working directory — the
+  absolute path for a file outside it.
+
 ## [0.9.4] — 2026-10-13
 
 ### Fixed
