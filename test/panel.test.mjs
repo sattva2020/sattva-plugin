@@ -178,12 +178,12 @@ test('ready, unknown and the code table', () => {
   assert.deepEqual(pick(one(READY, {}, waiting)), ['answer', '', null, true, false]);
   assert.deepEqual(pick(one(F({ plans: [pl({ open: 1 })] }), {}, { states: new Map([['c', 'busy']]) })), [null, '', null, false, false]);
   const unk = one(F({ plans: [pl({ status: 'draft', done: 3, total: 7 })] }), { isRunning: true });
-  assert.deepEqual([unk.state, unk.stage, unk.done, unk.total, unk.wait, unk.ready], ['unknown', 'draft', 3, 7, false, false]);
+  assert.deepEqual([unk.state, unk.trail.status, unk.trail.done, unk.trail.total, unk.wait, unk.ready], ['unknown', 'draft', 3, 7, false, false]);
   const bad = one(new Error('boom'));
-  assert.deepEqual([bad.code, bad.stage, bad.done, bad.total, bad.wait], ['git', null, 0, 0, false]);
+  assert.deepEqual([bad.code, bad.trail, bad.wait], ['git', null, false]);
   assert.equal(one(READY, { originCwd: undefined }).code, 'git'); // a cloud session: no folder here
-  // the stage is the first unfinished plan's
-  assert.equal(one(F({ plans: [pl({ status: 'verified' }), pl({ name: 'b', status: 'approved', open: 1 })] })).stage, 'approved');
+  // the trail is the first unfinished plan's
+  assert.equal(one(F({ plans: [pl({ status: 'verified' }), pl({ name: 'b', status: 'approved', open: 1 })] })).trail.status, 'approved');
 });
 
 test('nested: grandchildren keep a parent from ready', () => {
@@ -206,7 +206,7 @@ test('FACTS_MAX and the budget: state only', () => {
   const r = rows(many, {}, { states: new Map([[`k${FACTS_MAX + 1}`, 'waiting']]), factsOf: () => { calls += 1; return draft; } });
   assert.equal(calls, FACTS_MAX);
   const cut = r.find((x) => x.id === `k${FACTS_MAX}`);
-  assert.deepEqual([cut.state, cut.code, cut.wait, cut.ready, cut.stage, cut.total], ['idle', null, false, false, null, 0]);
+  assert.deepEqual([cut.state, cut.code, cut.wait, cut.ready, cut.trail], ['idle', null, false, false, null]);
   const asks = r.find((x) => x.id === `k${FACTS_MAX + 1}`);
   assert.deepEqual([asks.code, asks.wait, asks.next], ['answer', true, null]);
 
@@ -248,7 +248,7 @@ test('the script: a draft plan in a worktree, no texts, no index lock', () => {
   const before = readFileSync(index);
   const r = run({ self: 'me', originCwd: main, sessions: [session] }, [{ hostSessionId: 'c', status: 'idle', name: 'SECRET-NAME', waitingFor: 'SECRET-WAIT' }]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout).rows, [{ id: 'c', title: 'child', state: 'idle', ready: false, stage: 'draft', done: 1, total: 2, code: 'approve', arg: '', next: `/sattva:plan ${P}`, wait: true }]);
+  assert.deepEqual(JSON.parse(r.stdout).rows, [{ id: 'c', title: 'child', state: 'idle', ready: false, trail: { intent: null, status: 'draft', done: 1, total: 2, verdict: null, stale: false, release: 0, steps: 0 }, code: 'approve', arg: '', next: `/sattva:plan ${P}`, wait: true }]);
   assert.doesNotMatch(r.stdout, /SECRET/);
   assert.ok(before.equals(readFileSync(index)), 'no index lock: the index is untouched');
 });
@@ -267,7 +267,7 @@ test('the script: outside git, a broken sent store, bad input', () => {
     assert.equal(r.status, 1);
     assert.match(r.stderr, /^panel: /);
   }
-  assert.equal(run({ self: 'a', originCwd: '.', sessions: [] }).stdout, '{"rows":[]}\n');
+  assert.equal(run({ self: 'a', originCwd: '.', sessions: [] }, [], outside).stdout, '{"rows":[],"total":null,"roadmap":null,"looked":{}}\n');
 });
 
 test('the panel option is a boolean, on by default', () => {

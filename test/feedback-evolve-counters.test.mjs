@@ -12,7 +12,7 @@ const g = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.emai
 const TEXT = '# Skill\n\n## Step 1 — collect\nCollect.\n\n## Step 2 — run\nRun.\n';
 
 test('each counter of the evolve header belongs to the skill of the header, for every skill', () => {
-  const r = tmp(), store = tmp(), env = { ...process.env, SATTVA_FEEDBACK_DIR: store, CLAUDE_CONFIG_DIR: store };
+  const r = tmp(), store = tmp(), env = { ...process.env, SATTVA_FEEDBACK: '', SATTVA_FEEDBACK_DIR: store, CLAUDE_CONFIG_DIR: store };
   g(r, 'init', '-q');
   mkdirSync(join(r, '.claude-plugin'), { recursive: true });
   writeFileSync(join(r, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'sattva', version: '0.9.1' }));

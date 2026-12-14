@@ -5,6 +5,20 @@
 Read by `/sattva:verify`: read before the Step 6 menu on FAIL / PASS / PASS-UNPROVEN, and after the pick; also when
 the diff may have made a context file stale.
 
+## Before the menu: correctness review, roadmap, lessons
+
+Run before printing the Final report.
+
+**Correctness review — only when the plan had no sweep** (M, a plan before the sweep, `Sweep: not run`): run the built-in
+`/code-review`; on L also recommend `/sattva:review` (its validator always runs) before `git push`. After a sweep
+neither runs (a manual `/sattva:review` / `/sattva:security` stays possible — one line). Security gate `warn` or
+`Needs verification` items → recommend `/sattva:pentest <your staging or local URL>`.
+
+**Roadmap and lessons (one line each, in `Found:` / `Blocked on me:`).** If the intent has `Roadmap: M-<n>` and the verdict is
+PASS (or `accept` was just recorded), offer: `Milestone M-<n> done? Tick it with /sattva:roadmap` — verify never edits
+`docs/roadmap.md`. After a `Mode: fix` plan, or a FAIL that was later fixed, recommend `/sattva:evolve` to turn the lesson
+into a project rule.
+
 ## Step 6 options
 
 Recommended first and marked `(Recommended)`:

@@ -41,7 +41,25 @@ From `ai-factory@2.20.0` (same license): the coverage-first finding stage with c
 head SHA (`aif-review/references/PR-SOURCE.md`, PR #185), reworked without its `pr-source.mjs`, in `skills/review/` and
 `agents/review-validator.md`; those files say so in their `derived from` comment.
 
-MIT License text (applies to the derived portions):
+From `ai-factory@2.22.0`: only the idea of the opt-in `+coupling` lens (PR #211). Sattva's `--coupling` text in
+`skills/review/references/COUPLING.md` and the flag paragraphs of `skills/review/SKILL.md`, `skills/plan/SKILL.md` and
+`agents/review-validator.md` are its own; no file of that version was copied.
+
+From `ai-factory@2.21` (same license): candidate validation (`aif-evolve/references/CANDIDATE-VALIDATION.md`, PR #194),
+reworked as the case check of Mode skills in `skills/evolve/references/CASE-CHECK.md`; that file says so in its
+`derived from` comment.
+
+## kevinmedeiros/claude-mods
+
+https://github.com/kevinmedeiros/claude-mods, MIT License. Copyright (c) 2026 Kevin Medeiros
+
+`segSvg` (a bar of several parts) and `trailSvg` (the stages as circles on a line) in `hooks/progress.ts` follow
+`segBarSvg` and `trailSvg` of its `plugins/roadmap/hooks/roadmap.ts`, simplified for the stages of a Sattva task. The MIT
+License text below applies to them too.
+
+## MIT License text
+
+Applies to the derived portions:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 > documentation files (the "Software"), to deal in the Software without restriction, including without limitation the

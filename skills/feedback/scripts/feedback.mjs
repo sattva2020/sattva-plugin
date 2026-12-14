@@ -429,7 +429,8 @@ export function taskTranscripts(planPath, env = process.env, cwd = process.cwd()
   if (['', '.', '..', '-'].includes(task)) return []; // no name, nothing to match: never «every transcript»
   const plan = join(folder, 'plan.md');
   let bound = null;
-  const r = git(folder, ['log', '--diff-filter=A', '--format=%ct', '--', plan]);
+  // --follow: after a move of the task folder the bound is still the time the plan was first added, not the move
+  const r = git(folder, ['log', '--follow', '--diff-filter=A', '--format=%ct', '--', plan]);
   const times = r.status === 0 ? r.stdout.trim().split('\n').filter(Boolean).map(Number) : [];
   if (times.length) bound = Math.min(...times) * 1000;
   else if (existsSync(plan)) bound = statSync(plan).mtimeMs;
@@ -491,7 +492,7 @@ export function signals(opts, env = process.env, cwd = process.cwd()) {
   let rounds = 0, verdict = '';
   if (folder) {
     const v = join(folder, 'verify.md');
-    const lg = git(folder, ['log', '--format=%H', '--', v]);
+    const lg = git(folder, ['log', '--follow', '--format=%H', '--', v]); // rounds made before a folder move count too
     rounds = lg.status === 0 ? lg.stdout.trim().split('\n').filter(Boolean).length : 0;
     try { verdict = readFileSync(v, 'utf8').match(/Verdict:\s*([A-Z-]+)/)?.[1] ?? ''; } catch { /* no verify.md yet */ }
   }
@@ -593,11 +594,18 @@ function matchAnchor(section, anchors) {
   if (r === undefined) r = one(anchors.filter((a) => prefix(a, sec) || prefix(sec, a)));
   return r ?? null;
 }
-// The key a section is grouped under: the skill's anchor it names, else the section as written.
+// A text (a skill at a tag, a section name in a record) of version `v`, read under the plugin's present name: 0.10.0 changed only the name
+// in the skill texts, so before it the old name is the new one; from 0.10.0 on it is left alone. No protected literals as in rename.mjs — the
+// skill and agent files have none at any tag. OLD_NAME is split so that a re-run of rename.mjs does not rewrite it.
+const OLD_NAME = 'key' + 'stone';
+const NAMES = { [OLD_NAME]: 'sattva', [`K${OLD_NAME.slice(1)}`]: 'Sattva', [OLD_NAME.toUpperCase()]: 'SATTVA' };
+const renamed = (text, v) => (cmpVer(v, '0.10.0') < 0 ? String(text).replace(new RegExp(Object.keys(NAMES).join('|'), 'g'), (m) => NAMES[m]) : text);
+
+// The key a section is grouped under: the skill's anchor it names, else the section as written (both under the plugin's present name).
 // ponytail: matched against the plugin copy the script runs from — a section renamed in a later version stays as written for old records.
-function sectionKey(i) {
-  const a = matchAnchor(i.section, anchorsOf(i.skill));
-  return a ? `${i.skill} § ${a}` : norm(addr(i));
+function sectionKey(i, v) {
+  const s = { ...i, section: renamed(i.section, v) }, a = matchAnchor(s.section, anchorsOf(i.skill));
+  return a ? `${i.skill} § ${a}` : norm(addr(s));
 }
 
 const headOf = (p) => {
@@ -648,7 +656,7 @@ export function summary(opts, env = process.env, cwd = process.cwd()) {
   };
   // the key is the skill's anchor and the class; the row shows the address as the first record of the group wrote it
   const group = (map, i, cls, r) => {
-    const k = `${sectionKey(i)}\u0000${norm(cls)}`;
+    const k = `${sectionKey(i, r.plugin_version)}\u0000${norm(cls)}`;
     const g = map.get(k) ?? { address: addr(i), cls, ids: new Set(), projects: new Set(), versions: new Set() };
     g.ids.add(r.id); g.projects.add(r.project); g.versions.add(r.plugin_version);
     map.set(k, g);
@@ -706,6 +714,7 @@ export function sattvaRoot(cwd = process.cwd()) {
 
 const LOG = 'docs/sattva/evolve-log.md';
 const KEY = /^[\w.-]{1,80}#\d{1,3}$/;
+const CHECKED = ['accept', 'keep_old', 'postpone', 'narrow-accept', 'narrow-keep_old', 'narrow-postpone'];
 export function evolveLog(repo) {
   const m = new Map();
   let t = '';
@@ -725,7 +734,7 @@ function sectionText(text, anchor) {
 
 // { repo, records, logged: Map<skill, count>, take: Map<skill, finding[]>, fixed: finding[] } — or null outside the Sattva repository.
 // A finding to take: a judge item with cause skill-text and source confirmed|added, not in the log, whose section did not change since the
-// record's version (its text at tag v<version> equals the work tree's). A changed section → `fixed` (possibly fixed already).
+// record's version (its text at tag v<version>, under the present name, equals the work tree's). A changed section → `fixed` (possibly fixed already).
 // ponytail: key = position after cleanRecord; a hand-edited record with a non-object item shifts later keys
 export function takeable(env = process.env, cwd = process.cwd()) {
   const repo = sattvaRoot(cwd);
@@ -740,24 +749,28 @@ export function takeable(env = process.env, cwd = process.cwd()) {
   const textAt = (ver, f) => {
     const k = `${ver}\u0000${f}`;
     if (!texts.has(k)) {
-      if (ver) { const r = spawnSync('git', ['-C', repo, 'show', `v${ver}:${f}`], { encoding: 'utf8' }); texts.set(k, r.status === 0 ? r.stdout : null); }
+      if (ver) { const r = spawnSync('git', ['-C', repo, 'show', `v${ver}:${f}`], { encoding: 'utf8' }); texts.set(k, r.status === 0 ? renamed(r.stdout, ver) : null); }
       else { try { texts.set(k, readFileSync(join(repo, f), 'utf8')); } catch { texts.set(k, null); } }
     }
     return texts.get(k);
   };
+  const named = (i) => /^[a-z][a-z0-9-]{0,39}$/.test(i.skill);
+  const said = (i) => JSON.stringify([i.cause, i.source, i.cls, i.text, i.evidence]);
   for (const r of recs) {
     if (r.kind !== 'judge' || !/^[\w.-]{1,80}$/.test(r.id)) continue;
     r.items.forEach((i, n) => {
-      if (i.cause !== 'skill-text' || !['confirmed', 'added'].includes(i.source) || !/^[a-z][a-z0-9-]{0,39}$/.test(i.skill)) return;
+      if (i.cause !== 'skill-text' || !['confirmed', 'added'].includes(i.source) || !named(i)) return;
       const key = `${r.id}#${n + 1}`;
       if (log.has(key)) { out.logged.set(i.skill, (out.logged.get(i.skill) ?? 0) + 1); return; }
       const f = { key, skill: i.skill, address: addr(i), cls: i.cls, source: i.source, version: r.plugin_version, text: i.text, evidence: i.evidence, note: '' };
       const file = fileOf(i.skill), now = file ? textAt('', file) : null;
-      const anchor = now ? matchAnchor(i.section, anchorsIn(now)) : null;
+      const anchor = now ? matchAnchor(renamed(i.section, f.version), anchorsIn(now)) : null;
       const old = anchor && /^\d+(\.\d+){0,2}$/.test(f.version) ? textAt(f.version, file) : undefined;
       if (!anchor) f.note = 'section not found';
       else if (old === undefined || old === null) f.note = `not checked: no tag v${f.version}`;
       else if (sectionText(old, anchor) !== sectionText(now, anchor)) { out.fixed.push({ ...f, changedAfter: `v${f.version}` }); return; }
+      // the judge's one line at several addresses = one item per address: the others, wherever they are now (also fixed or logged)
+      f.others = r.items.flatMap((x, k) => (named(x) && said(x) === said(i) && addr(x) !== f.address ? [{ key: `${r.id}#${k + 1}`, address: addr(x) }] : []));
       out.take.set(i.skill, [...(out.take.get(i.skill) ?? []), f]);
     });
   }
@@ -766,6 +779,7 @@ export function takeable(env = process.env, cwd = process.cwd()) {
 
 // The one offer line, or '' (outside the Sattva repository, under the threshold, or on any failure: it never breaks its caller).
 export function offerLine(env = process.env, cwd = process.cwd()) {
+  if (off(env)) return '';
   try {
     const t = takeable(env, cwd);
     const top = t ? [...t.take].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))[0] : null;
@@ -777,6 +791,16 @@ export function offerLine(env = process.env, cwd = process.cwd()) {
 const E = 'Sattva evolve';
 const fixedTable = (rows) => ['### Possibly fixed — the section changed after the record\'s version', '| key | address | class | version | changed after |', '|---|---|---|---|---|',
   ...rows.map((f) => `| ${f.key} | ${cell(f.address)} | ${cell(f.cls)} | ${cell(f.version)} | ${f.changedAfter} |`)];
+
+// The notes of the self-reports the findings cite in their evidence (`self-report <id>`), only those about this skill — the
+// situations the case check of Mode skills builds its cases from. None → no section. Chat output only, never written.
+function evidenceNotes(take, skill, env) {
+  const ids = [...new Set(take.flatMap((f) => String(f.evidence ?? '').match(/\b\d{8}-\d{6}-[a-z][a-z0-9-]*-[0-9a-f]{4}\b/g) ?? []))];
+  const selfs = new Map(readRecords(env).filter((r) => r.kind === 'self').map((r) => [r.id, r]));
+  const rows = ids.flatMap((id) => (selfs.get(id)?.items ?? []).filter((i) => i.skill === skill)
+    .map((i) => `| ${id} | ${cell(i.kind)} | ${cell(addr(i))} | ${cell(i.text)} |`));
+  return rows.length ? ['', '### Evidence notes — self-reports the findings cite', '| self-report | kind | address | text |', '|---|---|---|---|', ...rows] : [];
+}
 
 // What `/sattva:evolve skills` works from: the findings of one skill (named, or the one with the most to take). No project or task names.
 export function evolveReport(opts, env = process.env, cwd = process.cwd()) {
@@ -792,6 +816,7 @@ export function evolveReport(opts, env = process.env, cwd = process.cwd()) {
     const head = `${E}: nothing to do — no judge findings on the skill text to take${named ? ` for ${named}` : ''}`;
     return named && fixed.length ? [head, '', ...fixedTable(fixed)].join('\n') : head;
   }
+  const shared = take.filter((f) => f.others.length); // list lines, not table rows: a row is a finding to take
   return [
     `## Sattva evolve — ${skill}`,
     `${take.length} to take · ${fixed.length} possibly fixed · ${t.logged.get(skill) ?? 0} already in the evolve log`,
@@ -799,29 +824,44 @@ export function evolveReport(opts, env = process.env, cwd = process.cwd()) {
     '### Findings to take',
     '| key | address | class | source | version | text | evidence | note |', '|---|---|---|---|---|---|---|---|',
     ...take.map((f) => `| ${f.key} | ${cell(f.address)} | ${cell(f.cls)} | ${f.source} | ${cell(f.version)} | ${cell(f.text)} | ${cell(f.evidence)} | ${f.note} |`),
+    ...(shared.length ? ['', '### Other addresses of the same finding',
+      ...shared.map((f) => `- ${f.key}: ${f.others.map((o) => `${o.key} ${cell(o.address)}`).join('; ')}`)] : []),
+    ...evidenceNotes(take, skill, env),
     ...(fixed.length ? ['', ...fixedTable(fixed)] : []),
   ].join('\n');
 }
 
-// Appends the human's decisions to docs/sattva/evolve-log.md of the Sattva repository (keys only). Any bad input → one error line, no write.
+// Appends the human's decisions and the check outcomes to docs/sattva/evolve-log.md of the Sattva repository (keys and outcomes only).
+// `accepted` needs the key's own `accept` or `narrow-accept` in the same call. Any bad input → one error line, no write.
 export function evolved(opts, env = process.env, cwd = process.cwd()) {
   if (off(env)) return `${E}: nothing to do — feedback is off`;
   try {
     const list = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
-    const acc = list(opts.accepted), rej = list(opts.rejected);
+    const acc = list(opts.accepted), rej = list(opts.rejected), chk = list(opts.checked);
     const skill = skillName(opts.skill ?? '');
     if (!isSkill(skill)) return `${E}: error — --skill takes a skill of this plugin`;
-    if (!acc.length && !rej.length) return `${E}: error — no keys (--accepted / --rejected)`;
+    if (!acc.length && !rej.length && !chk.length) return `${E}: error — no keys (--accepted / --rejected / --checked)`;
     const bad = [...acc, ...rej].find((k) => !KEY.test(k));
     if (bad !== undefined) return `${E}: error — not a key: ${cut(bad, 40)}`;
+    // a check outcome of the case check (skills/evolve/references/CASE-CHECK.md): `<key>=<outcome>`; it never closes a finding
+    const badChk = chk.find((p) => { const [k, o, ...x] = p.split('='); return x.length || !KEY.test(k ?? '') || !CHECKED.includes(o); });
+    if (badChk !== undefined) return `${E}: error — not a check: ${cut(badChk, 40)}`;
     const repo = sattvaRoot(cwd);
     if (!repo) return `${E}: error — not the Sattva repository`;
+    const pairs = chk.map((p) => p.split('='));
+    const twice = [acc, rej, pairs.map(([k]) => k)].flatMap((l) => l.filter((k, n) => l.indexOf(k) !== n))[0];
+    if (twice !== undefined) return `${E}: error — repeated key: ${cut(twice, 40)}`;
+    const both = acc.find((k) => rej.includes(k));
+    if (both !== undefined) return `${E}: error — both accepted and rejected: ${cut(both, 40)}`;
+    const outcome = new Map(pairs);
+    const unproven = acc.find((k) => !['accept', 'narrow-accept'].includes(outcome.get(k)));
+    if (unproven !== undefined) return `${E}: error — accepted without an accept outcome: ${cut(unproven, 40)}`;
     const file = join(repo, LOG);
     mkdirSync(dirname(file), { recursive: true });
     if (!existsSync(file)) appendFileSync(file, '# Evolve log\n');
-    const lines = [...acc.map((k) => `- ${k} · accepted`), ...rej.map((k) => `- ${k} · rejected`)];
+    const lines = [...chk.map((p) => `- ${p.replace('=', ' · checked ')}`), ...acc.map((k) => `- ${k} · accepted`), ...rej.map((k) => `- ${k} · rejected`)];
     appendFileSync(file, `\n## ${new Date().toISOString().slice(0, 10)} — evolve skills [${skill}]\n${lines.join('\n')}\n`);
-    return `${E}: ${acc.length} accepted, ${rej.length} rejected → ${LOG}`;
+    return `${E}: ${acc.length} accepted, ${rej.length} rejected${chk.length ? `, ${chk.length} checked` : ''} → ${LOG}`;
   } catch (e) {
     return `${E}: error — ${String(e?.message ?? e).split('\n')[0]}`;
   }
@@ -836,7 +876,7 @@ export function main(argv, env = process.env) {
   const { values: o, positionals } = parseArgs({
     args: rest, allowPositionals: true, strict: false,
     options: { skill: { type: 'string' }, task: { type: 'string' }, session: { type: 'string' }, kind: { type: 'string' }, hash: { type: 'string' }, tokens: { type: 'string' },
-      since: { type: 'string' }, auto: { type: 'boolean' }, transcript: { type: 'string', multiple: true }, accepted: { type: 'string' }, rejected: { type: 'string' } },
+      since: { type: 'string' }, auto: { type: 'boolean' }, transcript: { type: 'string', multiple: true }, accepted: { type: 'string' }, rejected: { type: 'string' }, checked: { type: 'string' } },
   });
   if (cmd === 'hook') {
     let input = null;
@@ -858,7 +898,7 @@ export function main(argv, env = process.env) {
       return summary({ since }, env);
     }
     if (cmd === 'evolve') return evolveReport({ skill: v('skill') }, env);
-    if (cmd === 'evolved') return evolved({ skill: v('skill'), accepted: v('accepted'), rejected: v('rejected') }, env);
+    if (cmd === 'evolved') return evolved({ skill: v('skill'), accepted: v('accepted'), rejected: v('rejected'), checked: v('checked') }, env);
   } catch (e) {
     return `${cmd === 'evolve' ? E : 'Sattva feedback'}: error — ${String(e?.message ?? e).split('\n')[0]}`;
   }

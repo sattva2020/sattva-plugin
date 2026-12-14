@@ -157,6 +157,26 @@ A plan step that breaks a MUST / MUST NOT line is a blocker. Quote the rule and 
 
 Plan work that traces to no I-n and no project rule is `out_of_scope` (4.6), naming the task.
 
+## Re-check mode (Mode: changes)
+
+Only when the caller says `Mode: changes`; otherwise the whole procedure above runs as written. The caller gives the `@@`
+headers and removed lines of the plan diff (added lines only as numbers — read them in the plan) and `Carried findings:`.
+- Read the plan, the intent and the rule files completely, once.
+- Changed set: tasks with a changed line or sub-item; tasks named in changed lines of other sections; tasks and places
+  the request names; I-n named in changed or removed lines, and I-n whose Reconciliation row points at a changed or
+  removed task.
+- A task that `Depends on` a changed one or shares its `files:` is not in the set: check it against the plan text only
+  (order, duplicates, contradictions), open no code for it.
+- 3.1–3.6, Step 4 and K.2 run for the changed set only; open code only for files the set names, no repository sweep; 4.7
+  runs whenever a request is given.
+- `## Project memory` and `## Accepted decisions` use only the paths and key terms of the set. K.3 always runs, on the
+  text of the plan and the intent, without reading code.
+- An I-n outside the set gets its status from the plan text (task and check), without code. An I-n of an open carried
+  `intent-gap` keeps the status that finding gave it (`missing` or `partial`), even when the plan text looks covering;
+  it changes only with `Carried C<n>: fixed`.
+- A blocker (`goal-drift`, `rule-violation`, `intent-gap`) you notice in unchanged text is reported; do not look for one.
+- Each carried finding gets one line: `Carried C<n>: open — <why>` or `Carried C<n>: fixed — <plan line verbatim>`.
+
 ## Finding format (one block per finding, numbered `F1…`)
 
 ```
@@ -166,11 +186,14 @@ Quote: "<verbatim line from the plan or from the code file, with path:line>"
 Evidence: <what the code or the plan shows — behavioural impact if the plan stays as is>
 Suggested edit: <concrete change: add / reword / remove>
 Task: <for missing — the full task line `- [ ] N. … — files: … — check: …`; otherwise "n/a">
+Narrows: <I-<n> — <what would be delivered instead>, when the suggested edit delivers less than live I-n promises; otherwise omit>
 ```
+
+Do not propose narrowing an I-n that `## Risks` records as `I-n stays in full — narrowing declined`.
 
 Dependency problems (4.3) are listed separately as `D<n>: Task #X should depend on Task #Y. Reason: …`. Report only
 findings that affect correctness or the intent; no style preferences. Return the findings, then one line
-`I-n status:` per intent ID (`I-1 covered — Task 2 · check …`). Nothing else.
+`I-n status:` per intent ID (`I-1 covered — Task 2 · check …`), then, in changes mode, the `Carried` lines. Nothing else.
 
 ## Project memory (memlab, optional)
 

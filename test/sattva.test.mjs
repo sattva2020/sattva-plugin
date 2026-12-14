@@ -9,6 +9,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(root, p), 'utf8').replace(/\r/g, '');
 const json = (p) => JSON.parse(read(p));
 const front = (p) => read(p).split('---')[1];
+// verify text moved into references/ (plan verify-infra, Task 2): a phrase may live in any of these
+const VERIFY_TEXT = ['skills/verify/SKILL.md', 'skills/verify/references/JUDGE.md', 'skills/verify/references/GATES.md', 'skills/verify/references/AFTER-CHOICE.md'];
+const readVerify = () => VERIFY_TEXT.map(read).join('\n');
 const body = (p) => read(p).split('\n').filter((l) => !l.includes('derived from ai-factory@')).join('\n');
 const SKILLS = ['architecture', 'ask', 'check', 'ci', 'distill', 'dockerize', 'docs', 'evolve', 'feedback', 'fix', 'grill', 'implement', 'intent', 'optimize', 'pentest', 'plan', 'qa', 'qa-check', 'reference', 'review', 'roadmap', 'security', 'sessions', 'setup', 'start', 'transfer', 'verify'];
 const AGENTS = ['analyzer.md', 'feedback-judge.md', 'review-validator.md', 'validator.md', 'verifier.md'];
@@ -30,7 +33,7 @@ test('0.9.31: no skill or agent description has <angle-bracket> text — claude.
 test('plugin: sattva manifest, marketplace, one version, hooks wired', () => {
   const p = json('.claude-plugin/plugin.json');
   assert.equal(p.name, 'sattva');
-  assert.equal(p.version, '0.10.0');
+  assert.equal(p.version, '0.10.6');
   assert.equal(json('package.json').version, p.version);
   assert.deepEqual(json('.claude-plugin/marketplace.json').plugins.map((x) => [x.name, x.source]), [['sattva', './']]);
   assert.ok(existsSync(join(root, 'hooks/hooks.json')));
@@ -160,7 +163,7 @@ test('I-5: fix is regression-first, S starts implementing, existing tests untouc
 });
 
 test('I-9/I-7: verify verdicts, accept with sign-off, read-only verifier, /code-review', () => {
-  const v = read('skills/verify/SKILL.md');
+  const v = readVerify();
   for (const s of ['PASS-UNPROVEN', 'Accepted unproven by', 'Status: verified', 'docs(verify)', '/code-review', 'sattva:verifier', 'not evidence'])
     assert.ok(v.includes(s), s);
   assert.doesNotMatch(front('skills/verify/SKILL.md'), /context: fork/);
@@ -221,7 +224,7 @@ test('implementation notes: plan template section, implement appends why-lines, 
   assert.match(i, /## Implementation notes \(decision journal\)/);
   assert.match(i, /append-only/);
   assert.match(i, /Task <n> — <decision> — why: <reason> — evidence:/);
-  assert.match(read('skills/verify/SKILL.md'), /unexplained deviations/);
+  assert.match(readVerify(), /unexplained deviations/);
 });
 
 test('README: memlab is a separate plugin with install commands; adapter only for /aif-plan users', () => {
@@ -283,7 +286,7 @@ test('0.8 I-3: security — ignore list with reason, pass/warn/fail gate, audit 
 test('0.8 I-4: architecture writes docs/architecture.md with checkable rules; verify runs the architecture gate', () => {
   const a = read('skills/architecture/SKILL.md');
   for (const x of ['docs/architecture.md', 'Codebase Alignment Check', 'MUST NOT:', 'check: grep']) assert.ok(a.includes(x), x);
-  assert.match(read('skills/verify/SKILL.md'), /Architecture gate: pass \| fail/);
+  assert.match(readVerify(), /Architecture gate: pass \| fail/);
 });
 
 test('0.8 I-5/I-9: docs update from implement; implement proposes rules into .claude/rules only after a yes', () => {
@@ -324,7 +327,7 @@ test('0.8 I-11: every new ported .md carries the attribution and its skill is li
 // qa-roadmap-lessons (docs/sattva/2026-10-12-qa-roadmap-lessons/intent.md)
 const has = (f, ...xs) => { const t = [].concat(f).map(read).join(' ').replace(/\s+/g, ' '); for (const x of xs) assert.ok(t.includes(x), `${f}: ${x}`); };
 // verify keeps its rare branches (accept, gates, after the choice, context drift) in references, read on demand
-const VERIFY = ['skills/verify/SKILL.md', 'skills/verify/references/ACCEPT.md', 'skills/verify/references/AFTER-CHOICE.md'];
+const VERIFY = [...VERIFY_TEXT, 'skills/verify/references/ACCEPT.md'];
 
 test('qa/qa-check: files in <task>/qa/, evidence before pass, Playwright replay', () => {
   has('skills/qa/SKILL.md', 'qa/', 'MUST NOT create a `test-plan` without a `change-summary` artifact');
@@ -334,7 +337,7 @@ test('qa/qa-check: files in <task>/qa/, evidence before pass, Playwright replay'
 test('roadmap, reference, distill: stable milestone ids, Context7 first, output location asked', () => {
   has('skills/roadmap/SKILL.md', 'docs/roadmap.md', 'Never remove milestones silently');
   has('skills/intent/SKILL.md', 'Roadmap: M-<n>');
-  has('skills/verify/SKILL.md', '/sattva:roadmap', '/sattva:evolve');
+  has(VERIFY_TEXT, '/sattva:roadmap', '/sattva:evolve');
   has('skills/reference/SKILL.md', 'docs/references/', 'Context7');
   has('skills/distill/SKILL.md', 'Distill, do not copy.', '${CLAUDE_SKILL_DIR}/scripts/material-prep.py', '~/.claude/skills');
 });
@@ -450,12 +453,12 @@ test('writing skills ask before they write (yes-gates)', () => {
   has('skills/reference/SKILL.md', 'added only on a yes');
   has('skills/qa-check/SKILL.md', 'replay/');
   has('skills/roadmap/SKILL.md', 'abandoned-only means not done');
-  has('skills/verify/SKILL.md', 'its validator always runs');
+  has(VERIFY_TEXT, 'its validator always runs');
 });
 
 test('pentest is wired: security offers it for Needs verification, verify recommends it on warn', () => {
   has('skills/security/SKILL.md', '/sattva:pentest <your target URL> <this report>');
-  has('skills/verify/SKILL.md', '/sattva:pentest <your');
+  has(VERIFY_TEXT, '/sattva:pentest <your');
 });
 
 test('optimize skill measures before and after', () => {
@@ -627,7 +630,7 @@ test('0.9.12: verify flags weakened tests and contradicted prior decisions', () 
   has('agents/verifier.md', '## 5a. Weakened tests and prior decisions', '`Weakened test: <file:line> — <what was loosened>',
     'satisfies a test\'s wording but not its meaning', '`docs/sattva/*/intent.md` with `Status: accepted`',
     '`Decision: <intent path:I-n | note path> — contradicted by <file:line> — <how>`', 'Weakened tests: <Weakened test: … lines> | none', 'Decisions: <Decision: … lines> | none');
-  has('skills/verify/SKILL.md', 'A green test run proves nothing about a test the diff loosened', '`Weakened tests: none` (or each tied to a task); `Decisions: none`',
+  has(VERIFY_TEXT, 'A green test run proves nothing about a test the diff loosened', '`Weakened tests: none` (or each tied to a task); `Decisions: none`',
     'or a `Weakened test` line no task asks for', 'a `Decision:` line,');
 });
 
@@ -753,7 +756,7 @@ test('0.9.26: verifier judges only judge/uncarried rows, fixed ids, Advisory and
 });
 
 test('0.9.26: verify carries rows into ## Carried, records the cost, keeps Advisory/Minor out of the verdict, ceiling (0.9.31)', () => {
-  has('skills/verify/SKILL.md', 'above the record-only marker', '0 files changed', 'recomputed with carried rows', 'before asking',
+  has(VERIFY_TEXT, 'above the record-only marker', '0 files changed', 'recomputed with carried rows', 'before asking',
     'Sattva cost meter', 'cost: verify+fix', 'counts as 0.00', '--history', '--full', '## Carried', 'Advisory', 'Minor',
     'Carried:', 'ceiling: reached', 'Strictness: **L is strict by default**');
   has('skills/verify/references/LOOP.md', 'Decide each open finding', 'cycle cost', '(this run not included)', 'Sattva cost meter', 'cost: verify+fix n/a');
@@ -788,7 +791,7 @@ test('0.9.28 I-1/I-15/I-16: the verifier names the class and every place of it; 
 
 test('0.9.28 I-5/I-6/I-17/I-20: verify stops without a judge, marks late findings, counts accepted violations, rules menu first', () => {
   const flat = (f) => read(f).replace(/\s+/g, ' ');
-  const v = flat('skills/verify/SKILL.md');
+  const v = flat('skills/verify/SKILL.md') + ' ' + flat('skills/verify/references/JUDGE.md');
   for (const s of ['verifier: not called', 'Late:', 'late watch:', 'accepted violations:', 'rules menu: on this FAIL',
     '`Accepted violation by …`', 'ids in `left the plan:` excepted', 'not after a `verifier: not called` run', 'one per line'])
     assert.ok(v.includes(s), s);
@@ -800,7 +803,7 @@ test('0.9.28 I-5/I-6/I-17/I-20: verify stops without a judge, marks late finding
   for (const s of ['not judged', 'verifier not called', 'Rules-only FAIL twice', 'Fix the whole class, then one last verify',
     'Accept the violation consciously', 'Late', '/sattva:fix verify']) assert.ok(loop.includes(s), s);
   const acc = flat('skills/verify/references/ACCEPT.md');
-  for (const s of ['Accepted violation by', 'docs(verify): accept violation', 'only the listed', 'Security gate']) assert.ok(acc.includes(s), s);
+  for (const s of ['Accepted violation by', 'docs(verify): accept violation', 'at any line', 'Security gate']) assert.ok(acc.includes(s), s);
   assert.match(acc.split('## Accept — ')[1].split('### ')[0], /PASS-UNPROVEN[^.]*Accepted violation by/, 'a recomputed PASS-UNPROVEN may be accepted');
   has('skills/verify/references/AFTER-CHOICE.md', 'Fix the whole class', 'Accept the violation consciously');
   const checks = flat('skills/verify/references/CHECKS.md');
@@ -897,6 +900,15 @@ test('feedback option: SessionStart hook in exec form, other hooks untouched, us
   assert.equal(fb.title, 'Agent feedback');
   has('benchmarks/agentic/run.py', '"SATTVA_FEEDBACK": "off"');
   has('test/harness/drive.mjs', "SATTVA_FEEDBACK: 'off'");
+});
+
+test('economy option: boolean, off by default; the mod, its band and the i18n rows exist in every language', () => {
+  const ec = json('.claude-plugin/plugin.json').userConfig.economy;
+  assert.equal(ec.type, 'boolean');
+  assert.equal(ec.default, false);
+  has('hooks/sattva.ts', "registerEconomyBand(on, options)");
+  has('hooks/economy-band.tsx', "key: 'economyModel'");
+  for (const w of ['economy · ', 'экономия · ', 'Sparmodus · ', 'économie · ', 'economía · ']) has('hooks/i18n.ts', w);
 });
 
 test('feedback judge: a contradicted claim is unconfirmed, the reply language comes from the caller', () => {

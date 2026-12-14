@@ -162,7 +162,9 @@ The agent proposes a level, you confirm it. Any single sign of L makes the task 
 
 Model per role: **Opus** judges (grill, intent, plan, check, and the verifier inside verify); **Sonnet** runs implementation
 from an approved plan and the verify run itself; fixed mechanical steps run as scripts (verify's facts come from
-`collect.mjs`), and **Haiku** does fact lookups. The `effort` in a skill's frontmatter applies only to the turn that invokes it; for
+`collect.mjs`), and **Haiku** does fact lookups. A skill's `model` applies only when a person runs the skill with `/name`,
+and only for that turn. When Claude runs the skill itself, the session keeps its model. Set a subagent's model in the call
+or in its agent file. The `effort` in a skill's frontmatter applies only to the turn that invokes it; for
 long multi-turn plan, grill and check sessions set `/effort high` for the session.
 
 Sattva never asks about tests, logging or docs. The plan infers them from the repository and writes a `Settings:`
@@ -218,7 +220,11 @@ All 27 commands in five groups; each one with its parameters, model and "when to
 | **Build and ship** | `dockerize` · `ci` |
 | **Lessons and knowledge** | `roadmap` · `evolve` · `transfer` · `reference` · `distill` · `feedback` |
 
-Every command is `/sattva:<name>`, for example `/sattva:plan <intent or task>`.
+Every command is `/sattva:<name>`, for example `/sattva:plan <intent or task>`. Two options worth knowing:
+
+- `/sattva:check [intent] [plan] [full]` — a repeated check looks only at what changed since the last one; `full` forces a
+  whole check.
+- `--coupling` on `/sattva:plan` and `/sattva:review` — an opt-in look at the module boundaries the change touches.
 
 ## Gates (hooks)
 
@@ -248,6 +254,30 @@ nothing but `git`. Manual: `node skills/implement/scripts/worktree-check.mjs [--
 
 Every gate, release mode and the plan status flow: [`docs/gates.md`](docs/gates.md).
 
+**Second opinion (dispatch).** The judge phases `/sattva:check`, `/sattva:review` and `/sattva:verify` can also be sent to an external agent — Codex, Gemini, a separate Claude process on another model, or any CLI given as a command template. Settings live outside the repository, in `~/.claude/sattva-dispatch.json` (`$CLAUDE_CONFIG_DIR/sattva-dispatch.json` when that variable is set), and apply only to the projects listed in `projects` (absolute repository paths). No file, or the project not listed → nothing happens. `.claude/sattva-dispatch.json` inside a project is no longer read: when it exists, the result carries a `notice` that says where to move it. The prompt reaches the CLI on `stdin` only, never in its arguments: a CLI that cannot read `stdin` cannot be used. The default is `manual`: Sattva writes the prompt to a file in `~/.claude/sattva-dispatch/`, prints a copy-ready command and starts nothing. `"mode": "auto"` runs the CLI itself, with a `timeoutMs` timeout (default 600000, at most 2147483647) and a request for a read-only run; at the timeout the whole process tree is killed (on Windows `taskkill /T /F`). A custom agent command is an argv template, not a shell string: a path with spaces goes in quotes (see the example below) and the quotes are not passed to the CLI; the program is a name on `PATH` or a full path, a relative path is refused. On Windows `.cmd` and `.bat` files run through `cmd.exe` after the values are checked, `.exe` files run directly. In `auto` a custom command does not run when its program or an argument points at a file of the project (`project-file`): keep the programs and scripts outside the project. In `auto` the answer is saved next to the prompt, in `~/.claude/sattva-dispatch/` (`dispatch-<phase>.<id>.answer.md`): only the latest answer of a phase per worktree is kept, until it is replaced or deleted, and it may hold fragments of the code. The answer is a second opinion: the built-in judge, the verdict and the gates do not change; differences are checked against `file:line` and listed under "Second opinion" for the human. `plan`, `implement` and `fix` are never dispatched: the agent that writes the code is never the one that judges it. To switch it off, remove the phase from `phases`, the project from `projects`, or the whole file.
+
+```json
+{
+  "mode": "manual",
+  "projects": ["D:/work/my-repo"],
+  "phases": { "review": { "agent": "gemini" }, "check": { "agent": "my-cli" } },
+  "agents": {
+    "my-cli": { "command": "'C:\\Program Files\\nodejs\\node.exe' 'D:\\tools\\my cli\\agent.mjs' --model {model}", "defaultModel": "large" }
+  }
+}
+```
+
+By hand (config format: `skills/verify/references/DISPATCH.md`): check and verify take a plan, review takes exactly one target; a PR needs both full commit ids and no `--plan`.
+
+```bash
+node skills/verify/scripts/dispatch.mjs check --plan <plan.md> --json
+node skills/verify/scripts/dispatch.mjs verify --plan <plan.md> --base <ref> --json
+node skills/verify/scripts/dispatch.mjs review --diff staged --json
+node skills/verify/scripts/dispatch.mjs review --diff unstaged --json
+node skills/verify/scripts/dispatch.mjs review --base <ref> --json
+node skills/verify/scripts/dispatch.mjs review --base <oid> --head <oid> --json
+```
+
 ## Agent feedback
 
 Off by default. Turn it on with the plugin option `feedback` (`/config` → plugin sattva → `feedback`) or `SATTVA_FEEDBACK=on`; `SATTVA_FEEDBACK=off` switches it off for good. When on, the chain skills (start, intent, plan, check, implement, verify, fix, review) end with a short self-report about the skill text itself — what was unclear, what they deviated from, what they guessed — and the chat gets one line. `/sattva:feedback` shows a summary of repeated problems across projects, and a read-only judge agent checks a task's reports against the traces of its work. Records stay on your machine in `~/.claude/sattva-feedback/` and are never sent anywhere; the agents are told to write no project code or secrets, and known secret patterns are masked on a best-effort basis, not as a guarantee.
@@ -268,8 +298,13 @@ Method, tables and limits: [`docs/benchmarks.md`](docs/benchmarks.md).
 
 A small TypeScript mod next to the hooks: `/sattva-status` and a status line with the plan, tasks and cost per stage
 (no model call), the next command in the prompt box and as buttons, handoff to a clean session through the plan,
-a **Start clean** offer when the prompt cache has gone cold, and a side panel in Desktop (`/sattva-panel`) with who
-waits for you, the child sessions, the plan, the checks and the cost. Needs Claude Code 2.1.287+ (terminal) or 2.1.286+ (Desktop).
+a **Start clean** offer when the prompt cache has gone cold, and a side panel in Desktop (`/sattva-panel`) with the
+overall progress of this session and its child sessions, who waits for you, the stage of every plan, the checks and the cost. Needs Claude Code 2.1.287+ (terminal) or 2.1.286+ (Desktop).
+
+**Economy mode** (plugin option `economy`, off by default) runs each stage on the model that fits: Opus for judgement
+(grill, intent, plan, check, review, security, fix of a bug), Sonnet for execution (implement, verify, docs, fix after
+verify), Haiku for Explore subagents. The model only goes up, never down, and a model you picked by hand during a session
+is not touched. The band shows `economy · <model>`; `/sattva-economy off|on|status` works per session.
 
 Every element, thresholds and the interface language option: [`docs/mod.md`](docs/mod.md).
 

@@ -54,6 +54,15 @@ test('3: two spellings of one skill anchor with one class are one summary row', 
   assert.match(r[0], /^\| verify § Step 3 \| missing-rule \| 2 \|/, 'the address is shown as the first record wrote it');
 });
 
+test('3b: a section named before the rename to Sattva (0.10.0) and after it is one summary row', () => {
+  const store = tmp(), old = 'key' + 'stone'; // split: rename.mjs must not rewrite it
+  put(store, [judge('j1', [item({ skill: 'intent', section: `/${old}:intent accept` })]),
+    { ...judge('j2', [item({ skill: 'intent', section: '/sattva:intent accept <path>' })]), plugin_version: '0.10.0' }]);
+  const r = rows(candidates(store));
+  assert.equal(r.length, 1, r.join('\n'));
+  assert.ok(r[0].startsWith(`| intent § /${old}:intent accept | missing-rule | 2 |`), 'the address stays as the first record wrote it');
+});
+
 test('4: a section with no anchor or an ambiguous one stays its own row, as written', () => {
   const store = tmp();
   put(store, [judge('j1', [item({ section: 'Step 2' })]), judge('j2', [item({ section: 'Made-up heading nobody wrote' })]), judge('j3', [item({ section: 'Step 3' })])]);

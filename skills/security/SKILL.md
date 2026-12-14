@@ -2,7 +2,7 @@
 name: security
 description: "Sattva: security audit on OWASP Top 10:2025, LLM Top 10 2026 / prompt injection, agent and MCP configuration, supply chain, IaC (Dockerfile, Kubernetes, Terraform) and race conditions — whole project, a path, a category or the diff of a task. Every finding has severity, file:line, how to exploit it and a fix; ignored items live in docs/sattva/security-ignores.md with reason, date and author; ends with a machine-readable line `Security gate: pass | warn | fail` (fail only on an unignored critical/high finding). Read-only for code. Use for 'security check', 'is this secure', 'before deploy', auth/payments/user-input changes, or `ignore [id] [reason]`."
 argument-hint: "[auth|injection|xss|csrf|secrets|crypto|logging|api|infra|iac|prompt-injection|race-condition|agent|supply-chain | <path> | <plan path> | <plan path> sweep [files: <a, b>]] | ignore <id> <reason>"
-allowed-tools: Read Glob Grep Write Edit Bash(npm audit*) Bash(pip-audit*) Bash(cargo audit*) Bash(grep *) Bash(git diff*) Bash(git log*) Bash(git rev-list*) Bash(git config user.name) Bash(bash ${CLAUDE_SKILL_DIR}/scripts/audit.sh) AskUserQuestion
+allowed-tools: Read Glob Grep Write Edit Bash(npm audit*) Bash(pip-audit*) Bash(cargo audit*) Bash(grep *) Bash(git diff*) Bash(git log*) Bash(git rev-list*) Bash(node *collect.mjs* --base) Bash(git config user.name) Bash(bash ${CLAUDE_SKILL_DIR}/scripts/audit.sh) AskUserQuestion
 model: opus
 effort: high
 disable-model-invocation: false
@@ -24,7 +24,8 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -71,9 +72,7 @@ Then **always read** `docs/sattva/security-ignores.md` before any audit. If it e
 | `<plan path> sweep [files: <a, b>]` | the diff of the task (only those files when `files:` is given) — Called from /sattva:verify, see below |
 | `ignore <id> <reason>` | add an ignore entry, then stop — no audit, no gate line |
 
-**Diff of the task:** base = the same base `/sattva:verify` uses (`P` = first commit that added the plan:
-`git log --diff-filter=A --format=%H -- <plan>`, last line; `C` = first commit after `P`; base = parent of `C`, or `P` if there is no
-`C`). Audit `git diff <base>` (committed + uncommitted), reading each changed file in full, and its direct callers when the change
+**Diff of the task:** base = the `base:` line of `node ${CLAUDE_SKILL_DIR}/../verify/scripts/collect.mjs <plan path> --base` — the base `/sattva:verify` uses, including a plan older than the branch (`fork point from main`) and a moved task folder. An `error:` answer → say so and ask for a base ref; never work the base out yourself. Audit `git diff <that sha>` (committed + uncommitted), reading each changed file in full, and its direct callers when the change
 touches an entry point, a query, a permission check or an LLM call. For a diff scope also recommend the built-in
 `/security-review` as a second, independent pass — it is not a substitute for the ignore-list or the gate.
 

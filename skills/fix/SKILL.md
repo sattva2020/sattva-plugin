@@ -24,7 +24,8 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -92,7 +93,8 @@ is itself wrong, STOP and ask the human; they decide (and set `Status: abandoned
      session per plan") and only then, if `approved`, set `Status: implementing`. **Runtime resources (worktree):**
      once, as a command of its own, `node "${CLAUDE_SKILL_DIR}/../implement/scripts/worktree-check.mjs" --linked-only`
      (static, read-only: ports, `container_name`, Compose project, volumes, networks shared with another worktree).
-     One line (nothing to check) → show it or stay silent; a conflicts report → show its table and hint in the chat
+     One line (nothing to check) → show it or stay silent; a conflicts report → one line (conflicts found:
+     <kinds of resource>), plus the rows and the hint only for an environment this plan starts, never the whole table,
      and go on, no question, no stop; exit 1 → one line and go on. Go to Step 2 using the plan as a
      guide, still applying the Regression-First Policy.
    - `$ARGUMENTS` empty and no fix plan → "No fix plan and no problem description. Run `/sattva:fix <description>`."
@@ -135,7 +137,7 @@ of its class: no new plan, no mode question. The task files are the `files:` lis
 plus the files changed since its commit. In this order:
 
 1. **The list.** Each `rule … — fail` line with all its `file:line`, the places after `sites to cover:` and its
-   `Class:` — minus the places under `accepted violations:` in `## Checks`; every `wrong` line with its `Class:` and
+   `Class:` — minus the places whose file is under `accepted violations:` for that rule in `## Checks` (any line); every `wrong` line with its `Class:` and
    `Repro:`; every `Decision:` line; every `Unrequested:` item; `Settings: violated`; an `Architecture gate: fail`;
    from `## Sweep` of that `verify.md`, each `review <n> — critical` line with its `Repro:` and `Fix:`, and the security
    findings behind its `Security gate: fail`.
@@ -156,12 +158,18 @@ plus the files changed since its commit. In this order:
    (Regression-First Policy); after it, the same `Repro:` and its passing line. One NEW test file per class that walks
    every place or checks the shared point; run it on the code before the fix (revert the fix, run, restore) and quote
    the red line — `red on revert`.
+   A `wrong` line whose defect is missing evidence while the code is right (a probe output or a check script that a task
+   asks for is absent): its `Repro:` is the command that shows the absence. Instead of the new test file, create the
+   missing evidence at every place of the class, run it and quote its passing line. A check script is also proved
+   `red on revert` (break what it guards, run, restore); a recorded output guards nothing — write `red on revert: n/a —
+   recorded output`. A finding that also changes code still needs the class test above.
 5. **`Decision:`.** Read the named earlier intent whole and find every `I-n` and confirmed decision the diff or this
    plan contradicts, not only the named one. Ask once (AskUserQuestion): `Supersede <path> I-a, I-b, I-c? (<why, one
    line>)` — Yes / No. Yes → one line in this task's intent `## Decisions log` (the only intent edit fix ever makes,
    by the rule of `/sattva:intent`): `- <YYYY-MM-DD> Q: <path> conflicts with this change → A: supersedes <path> I-a, I-b, I-c (<why>)`.
    No → `not fixed — the decision stands; change the code or the intent with /sattva:intent`.
-6. **The same class again.** The past run is the newest earlier commit of `git log --format=%H -- <verify.md>` that
+6. **The same class again.** The past run is the newest earlier commit of `git log --follow --name-only --format=%H -- <verify.md>`
+   (after a move of the task folder an older commit holds it under the name listed with it) that
    is a run (its text without `Accepted … by …` lines differs from the commit before it) and was judged (its
    `## Report`, past blank lines and a ``` fence, does not start with `not judged`); never judge a commit by its message.
    A class of the same nature as one of its `Class:` (even named differently) is a repeat: the class test of item 4 is
@@ -235,16 +243,18 @@ executes it.
 ### Step 2: Investigate the codebase
 
 Budget (same as `/sattva:start`): level S — at most 2 searches or reads before acting; level M — one Explore sweep.
-Use the `Task` tool with `subagent_type: Explore` to keep the main context clean; run up to 3 in parallel only when the
+Use the `Task` tool with `subagent_type: Explore`, `model: haiku` to keep the main context clean. The agents collect
+facts only — paths, `file:line`, quotes, calls, commits — and draw no conclusions. Run up to 3 in parallel only when the
 bug is M:
 
-- Agent 1 — locate the problem area: find code related to the error location, read the relevant functions, trace the
-  data flow.
-- Agent 2 — related code and side effects: find all callers/consumers of the affected function or module; what else
-  might break.
-- Agent 3 — similar patterns: search for similar error patterns; `git log` for recent changes to the affected files.
+- Agent 1 — the problem area: the code at the error location and the functions it calls, each as `file:line` with a
+  quote; the data flow step by step, as the code shows it.
+- Agent 2 — callers: every caller and consumer of the affected function or module, each as `file:line` with the calling
+  line.
+- Agent 3 — matches: the places that contain the code pattern you name in the prompt; `git log` of the affected files.
 
-Synthesize: the root cause (not just symptoms), related code that might be affected, existing error handling. If `Task`
+You, not the agents, draw the conclusions: the root cause (not just symptoms), what else might break, related code that
+might be affected, existing error handling. If `Task`
 is unavailable, investigate directly with Glob/Grep, read the code around the issue and trace the data flow. Grep every
 caller of the function you are about to change; fix once where all callers route through.
 
@@ -259,8 +269,14 @@ pre-fix result and any fallback decision in the plan (task 1 evidence) so Step 4
 
 ### Step 3: Implement the fix
 
-Make the smallest change that fixes the root cause; tick each task `[x]` in `plan.md` right after it is done. A task whose mandatory check did not run stays `[ ]` with `BLOCKED: <reason>` at the end of its line (as in implement), never `[x]` with "NOT RUN". Add
-logging only as the Settings `logging` level says: for `standard` / `verbose` log the fix's inputs, success and error
+Make the smallest change that fixes the root cause; tick each task `[x]` in `plan.md` right after it is done. A task whose mandatory check did not run stays `[ ]` with `BLOCKED: <reason> — tried: <what was tried>` at the end of its line (as in implement), never `[x]` with "NOT RUN".
+
+**Ordinary obstacles — find the cause, try twice, then BLOCKED.**
+An ordinary obstacle — an error, a timeout, a busy or locked file, an empty result, a tool failure — is not a reason to stop. First find its cause: read the error text, the log, the file or the command output. Then try up to two different safe ways around it (another command or flag, a narrower scope, waiting for the lock, a retry after removing the cause). Only when both fail, write the `BLOCKED:` line below with what you tried, and go on with the independent tasks, if any.
+
+No attempt at all — straight to `BLOCKED: <reason> — tried: none — <why>` — when the way around would cross a boundary: a gate or hook, a prohibition of the project or the human, a denied permission or tool, a requirement, an existing test file (Test files are never edited), the plan owner (One session per plan), or the confirmation a risky or irreversible action needs. These rules never loosen those boundaries.
+
+Add logging only as the Settings `logging` level says: for `standard` / `verbose` log the fix's inputs, success and error
 context with the prefix `[FIX]` (or `[FIX:<issue-id>]`) so it can be filtered, configurable through `LOG_LEVEL` if the
 project has it; for `minimal` add none. Do not refactor unrelated code or add features while fixing.
 

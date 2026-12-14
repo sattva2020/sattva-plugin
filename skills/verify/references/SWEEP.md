@@ -28,10 +28,12 @@ added after it (I-6). M plans and plans verified before the sweep existed (`swee
 2. While they run, call the Skill tool: `/sattva:security <plan path> sweep` (with `tasks added`:
    `/sattva:security <plan path> sweep files: <a, b>`). The `sweep` marker means no menu and no `Next:`; its answer
    ends with the `Security gate: …` line — that is this run's Security gate (Step 1).
-3. When the finder is back, run Step 4 of the review skill from this main context: Agent
+3. The finder's and the validator's answers: `node ${CLAUDE_SKILL_DIR}/scripts/answer.mjs print <agent id>` (its id, as
+   it came back) — from the journal, not from the notification; the format of `## Sweep` does not change (the ids go to
+   `sweep source:` in `## Checks`, JUDGE.md § Cross-check). When the finder is back, run Step 4 of the review skill from this main context: Agent
    `subagent_type: "sattva:review-validator"` with the instructions path
    `${CLAUDE_SKILL_DIR}/../review/references/VALIDATOR.md`, the severity path
-   `${CLAUDE_SKILL_DIR}/../review/references/SEVERITY.md`, the diff verbatim and the items; parse the answer and set the
+   `${CLAUDE_SKILL_DIR}/../review/references/SEVERITY.md`, the diff verbatim and the items; read its answer the same way (`answer.mjs print`), parse it and set the
    review gate by "Gate after validation" of `${CLAUDE_SKILL_DIR}/../review/references/CHECK-MODE.md`. Here
    `${CLAUDE_SKILL_DIR}` is `skills/verify`: the review files live under `../review/`.
 

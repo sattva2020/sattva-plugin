@@ -4,9 +4,11 @@ import type { EngineInterface, Register } from 'claude-code'
 import { register as registerNext, langOf } from './next.tsx'
 import { pickLang, strings } from './i18n.ts'
 import { register as registerLinks, normalize } from './links.ts'
-import { onStart as panelStart, onTurn as panelTurn, register as registerPanel } from './panel.tsx'
+import { onClear as panelClear, onStart as panelStart, onTurn as panelTurn, register as registerPanel } from './panel.tsx'
 import { activePlan, answerNext, type AnswerNext, fallbackNext, folder, nextOf, parsePlan, planRoots, plans, sessionPlan, slash, statusNext, verdictOf, type Ledger, type Plan } from './plan.ts'
 import { COLD_MS, MARKER, isCold } from './handoff.ts'
+import { register as registerEconomyBand } from './economy-band.tsx'
+import { register as registerEconomy, economyStart, economyPrompt, economyTool, economyDone } from './economy.ts'
 
 export { activePlan, parsePlan, sessionPlan, type Ledger, type Plan }
 
@@ -218,39 +220,76 @@ async function watchCold($: EngineInterface, last: number) {
   else if (isCold(last, now, (await $.session.usage()).context.tokens ?? 0)) await setCold($, last)
 }
 
+// What session.start puts into $.state and nothing later writes again. /clear wipes $.state and raises no session.start:
+// afterClear puts it back, from what the module keeps (it lives on) and the settings, never from a read of $.state.
+let langOption: unknown
+let startedIn = '' // links resolve from the folder the session started in
+// The cost meter's marks live in the module, so /clear leaves them while the engine's counter starts from zero.
+let lastUsd: number | undefined
+let lastPlan: Plan | null = null // verify ends a plan (Status: verified); its own turn is still billed to it
+
+async function markUsd($: EngineInterface) {
+  lastUsd = (await $.session.usage()).cost?.usd
+}
+
+// the band's language: the plugin option, else Claude Code's `language` setting, else English
+async function setLang($: EngineInterface) {
+  let setting: unknown
+  try {
+    setting = (await $.settings.read()).language // the merged settings, as `{ key }` reads them
+  } catch {
+    // no settings noun (the test kit): the option or English
+  }
+  await $.state.set({ plugin: 'sattva', key: 'lang' }, pickLang(langOption, setting)).catch(() => undefined)
+}
+
+// no plan of its own, but the repo has one in view: say so once, with its next command (silence looks like a broken mod)
+async function setHint($: EngineInterface, other: Plan | null) {
+  await $.state.set({ plugin: 'sattva', key: 'unbound' }, (other && fallbackNext(other, await verdictOf($, other))) ?? '').catch(() => undefined)
+}
+
+// next.tsx calls this from its classic.SessionStart hook: what is written there outlives the wipe, what is read there may
+// still be the old value (both measured on 2.1.345). The plan, its buttons and the answer's Next: stay empty on purpose.
+// `early` outlives /clear: intent → /clear → plan is one task.
+export async function afterClear($: EngineInterface) {
+  lastPlan = null
+  await markUsd($).catch(() => undefined)
+  await setLang($)
+  if (startedIn) await $.state.set({ plugin: 'sattva', key: 'base' }, startedIn).catch(() => undefined)
+  await activePlan($).then((p) => setHint($, p)).catch(() => undefined)
+  await panelClear($).catch(() => undefined)
+}
+
 export const register: Register = (on, options) => {
+  langOption = options.language
+  startedIn = ''
+  lastUsd = undefined
+  lastPlan = null
   registerNext(on, options)
   registerLinks(on, options)
+  registerEconomy(on, options)
+  registerEconomyBand(on, options)
   registerPanel(on, options, { nextButtons, costLine, ledgerKey })
   let stage = 'other'
   let costStage = 'other' // like `stage`, but an answer to a menu or a question keeps paying into the stage it serves
-  let lastUsd: number | undefined
   let early: Ledger = {}
-  let lastPlan: Plan | null = null // verify ends a plan (Status: verified); its own turn is still billed to it
   let suggestion: string | null = null // next Sattva command, offered as the dim suggestion after a Sattva turn
 
   on('session.start', async ($, e, next) => {
-    // the band's language: the plugin option, else Claude Code's `language` setting, else English
-    let setting: unknown
-    try {
-      setting = (await $.settings.read()).language // the merged settings, as `{ key }` reads them
-    } catch {
-      // no settings noun (the test kit): the option or English
-    }
-    await $.state.set({ plugin: 'sattva', key: 'lang' }, pickLang(options.language, setting)).catch(() => undefined)
+    await setLang($)
+    await economyStart($)
     await $.command.register({ name: 'sattva-status', description: 'Sattva: active plan, gates and cost by stage (no model call)' })
     await $.command.register({ name: 'sattva-handoff', description: 'Sattva: update the plan, clear the session, put the next command in the box' })
-    lastUsd = (await $.session.usage()).cost?.usd
+    await markUsd($)
     await restoreBound($).catch(() => undefined)
     await restoreAnswer($).catch(() => undefined)
     await refresh($)
     await publishButtons($, true) // back to an unfinished task: its next step is one click away
-    // no plan of its own, but the repo has one in view: say so once, with its next command (silence looks like a broken mod)
-    const other = (await sessionPlan($)) ? null : await activePlan($)
-    await $.state.set({ plugin: 'sattva', key: 'unbound' }, (other && fallbackNext(other, await verdictOf($, other))) ?? '').catch(() => undefined)
-    // links resolve from the folder the session started in; a hot reload fires session.start again with a moved cwd
+    await setHint($, (await sessionPlan($)) ? null : await activePlan($))
+    // a hot reload fires session.start again with a moved cwd: the folder kept in the state wins
     const base = await $.state.get({ plugin: 'sattva', key: 'base' }).catch(() => ({ value: undefined }))
-    if (!base.value) await $.state.set({ plugin: 'sattva', key: 'base' }, normalize(e.cwd)).catch(() => undefined)
+    startedIn = base.value || normalize(e.cwd)
+    if (!base.value) await $.state.set({ plugin: 'sattva', key: 'base' }, startedIn).catch(() => undefined)
     try {
       const last = (await $.store.get(await lastKey($))) as number | undefined
       if (last !== undefined) await watchCold($, last)
@@ -285,6 +324,7 @@ export const register: Register = (on, options) => {
 
   // remember the stage the user asked for; hand implement/verify the measured cost so their report line is real
   on('prompt.submit', async ($, e, next) => {
+    await economyPrompt($, e.text)
     await publishButtons($, false)
     await warm($).catch(() => undefined) // whatever is sent, the cache warms up again
     const m = e.text.match(STAGE)
@@ -303,16 +343,18 @@ export const register: Register = (on, options) => {
 
   // an edit inside a task folder binds the session to that plan (the plan stage writes plan.md this way)
   on('tool.call', async ($, e, next) => {
+    const call = await economyTool($, e) // a start_session for an implement child may get `model` (economy, I-3)
     const { file_path, notebook_path } = e as { file_path?: unknown; notebook_path?: unknown }
     const path = file_path ?? notebook_path
     if (EDITS.has(e.tool) && typeof path === 'string') await bindEdit($, path).catch(() => undefined)
-    return next(e)
+    return next(call)
   }).catch(($, e, next) => next(e)) // an observer: a failure never blocks the tool
 
   // attribute the cost of every main-loop turn to the current stage of this session's plan; Sattva stages run before
   // the session has a plan (start, intent, plan before plan.md exists) wait in `early` and land with the first plan
   // ponytail: `early` is a module variable — a hot reload drops it
   on('turn.complete', async ($, e, next) => {
+    economyDone(e)
     const out = await next(e)
     if (e.agentId) return out
     try {

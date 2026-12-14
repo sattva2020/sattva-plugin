@@ -18,7 +18,8 @@ range) — the validator sees only the squashed `git diff <ref>...HEAD`. They st
    pinned-commit excerpts the findings rely on (see PR source in `SKILL.md`).
 3. Launch one agent, `subagent_type: "sattva:review-validator"`. Prompt: the paths `${CLAUDE_SKILL_DIR}/references/VALIDATOR.md`
    and `${CLAUDE_SKILL_DIR}/references/SEVERITY.md`, the project-rule files, a short project-context line (working
-   directory, one-line summary of the change), the diff verbatim, the items. Not your reasoning, not your draft verdict.
+   directory, one-line summary of the change), the diff verbatim, the items. With `--coupling`, also the path
+   `${CLAUDE_SKILL_DIR}/references/COUPLING.md`. Not your reasoning, not your draft verdict.
 4. Parse the answer by `### Item N` headings. Target section from `Severity`: `unchanged`/missing → original;
    `critical` → Critical; `suggestion` → Suggestions; `unconfirmed` → Unconfirmed. Then apply `Verdict`:
    - `keep` → text stays in the target section; target ≠ original → reclassified += 1.

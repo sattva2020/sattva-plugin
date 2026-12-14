@@ -33,8 +33,10 @@ const status = (text) => (header(text).join('\n').match(/Status:\s*([\w-]+)/) ||
 
 // the approval commit: the oldest commit of plan.md whose header Status is not draft
 function approval(c) {
-  for (const sha of c.git('log', '--reverse', '--format=%H', '--', c.rel).split('\n').filter(Boolean)) {
-    const text = c.git('show', `${sha}:${c.rel}`);
+  // --follow (oldest last, no --reverse): after a move of the task folder the plan is read by its name at that commit
+  const log = c.git('log', '--follow', '--name-only', '--format=%x00%H', '--', c.rel).split('\0').filter((b) => b.trim());
+  for (const [sha, path] of log.map((b) => b.split('\n').filter(Boolean)).map(([s, ...n]) => [s, n.at(-1) || c.rel]).reverse()) {
+    const text = c.git('show', `${sha}:${path}`);
     const s = status(text);
     if (s && s !== 'draft') return { sha, text };
   }

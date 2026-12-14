@@ -2,7 +2,8 @@
 // Every outcome of a finding, and every line of the script, has its route in the text of the mode.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +48,7 @@ test('answers are never asked for and lost: the branch is checked before any que
 });
 
 test('the steps run in this order: Findings answers its one-line ends before Branch, Branch before any question', () => {
-  assert.deepEqual(Object.keys(steps), ['Off', 'Findings', 'Branch', 'Read', 'Draft', 'Show', 'Ask', 'Privacy', 'Write', 'Test', 'End']);
+  assert.deepEqual(Object.keys(steps), ['Off', 'Findings', 'Branch', 'Read', 'Draft', 'Check', 'Show', 'Ask', 'Privacy', 'Write', 'Test', 'End']);
   has('Findings', 'Sattva evolve: nothing to do', 'Sattva evolve: error');
 });
 
@@ -78,10 +79,38 @@ test('an accepted section gets its CHANGELOG line, written by Mode skills itself
   has('End', 'CHANGELOG');
 });
 
-test('SATTVA_FEEDBACK=off: evolve and evolved answer the Off line and write nothing', () => {
-  const store = mkdtempSync(join(tmpdir(), 'ks-evoff-')), env = { ...process.env, SATTVA_FEEDBACK: 'off', SATTVA_FEEDBACK_DIR: store, CLAUDE_CONFIG_DIR: store };
-  const line = 'Sattva evolve: nothing to do — feedback is off';
-  assert.equal(fb.evolveReport({}, env, root), line);
-  assert.equal(fb.evolved({ skill: 'verify', accepted: '20261121-121824-feedback-8020#6' }, env, root), line);
-  rmSync(store, { recursive: true, force: true });
+const g = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...a], { cwd, encoding: 'utf8' });
+// a throwaway Sattva repository (plugin.json named sattva, skills/verify committed and tagged v0.9.1), as repo() in feedback-evolve.test.mjs
+function repo() {
+  const d = mkdtempSync(join(tmpdir(), 'ks-evrepo-'));
+  g(d, 'init', '-q');
+  mkdirSync(join(d, '.claude-plugin'), { recursive: true });
+  writeFileSync(join(d, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'sattva', version: '0.9.1' }));
+  mkdirSync(join(d, 'skills/verify'), { recursive: true });
+  writeFileSync(join(d, 'skills/verify/SKILL.md'), '# Verify\n\n## Step 2 — run\nRun it.\n');
+  g(d, 'add', '.'); g(d, 'commit', '-qm', 'init'); g(d, 'tag', 'v0.9.1');
+  return d;
+}
+
+test('SATTVA_FEEDBACK=off: evolve and evolved answer the Off line and write nothing; no offer line', () => {
+  const store = mkdtempSync(join(tmpdir(), 'ks-evoff-')), r = repo(), env = { ...process.env, SATTVA_FEEDBACK: 'off', SATTVA_FEEDBACK_DIR: store, CLAUDE_CONFIG_DIR: store };
+  try {
+    // three findings to take on verify: enough for the offer line when feedback is on
+    const item = { cause: 'skill-text', source: 'confirmed', skill: 'verify', section: 'Step 2 — run', cls: 'missing-rule', text: 't', evidence: 'e' };
+    const rec = JSON.stringify({ v: 1, id: 'j1', date: '2026-11-21T10:00:00Z', plugin_version: '0.9.1', project: 'p-aaaaaa', task: 't', skill: 'feedback', session: '-', kind: 'judge', items: [item, item, item] }) + '\n';
+    mkdirSync(join(store, 'p-aaaaaa'));
+    writeFileSync(join(store, 'p-aaaaaa', 'feedback.jsonl'), rec);
+    assert.match(fb.offerLine({ ...env, SATTVA_FEEDBACK: '' }, r), /verify has 3/, 'the fixture reaches the threshold when feedback is on');
+    const line = 'Sattva evolve: nothing to do — feedback is off';
+    assert.equal(fb.evolveReport({}, env, r), line);
+    assert.equal(fb.evolved({ skill: 'verify', accepted: 'j1#1' }, env, r), line);
+    assert.equal(fb.offerLine(env, r), '');
+    assert.ok(!existsSync(join(r, 'docs/sattva/evolve-log.md')), 'no evolve log written');
+    assert.deepEqual(readdirSync(store), ['p-aaaaaa']);
+    assert.deepEqual(readdirSync(join(store, 'p-aaaaaa')), ['feedback.jsonl']);
+    assert.equal(readFileSync(join(store, 'p-aaaaaa', 'feedback.jsonl'), 'utf8'), rec, 'the store is unchanged');
+  } finally {
+    rmSync(store, { recursive: true, force: true });
+    rmSync(r, { recursive: true, force: true });
+  }
 });

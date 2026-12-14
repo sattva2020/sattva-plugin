@@ -58,6 +58,10 @@ For `rule-violation` items, also check:
 
 8b. Read the rule in the rule file. Does it really say MUST / MUST NOT, and does the cited plan step actually do the forbidden thing? A rule that is only advice, or a step that does not touch it, is a `drop`.
 
+For an item with a `Narrows:` line, also check:
+
+8c. Does the suggested edit really deliver less than that I-n promises? If not, `modify` with a text without `Narrows:`. Otherwise `keep` it, and a `modify` keeps the `Narrows:` line.
+
 For `out_of_scope` items, also check:
 
 8. Is the cited task actually unrelated to the feature this plan is about? Reread the plan's stated goal — if the task contributes to that goal directly or indirectly, the upstream agent misjudged it and the item should be dropped.

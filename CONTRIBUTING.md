@@ -21,6 +21,7 @@ A change to a `SKILL.md` or an agent is a behavior change. In the issue or PR de
 
 ```bash
 npm test                  # skill texts, attribution, verbatim AI Factory blocks, every hook branch
+npm run test:fast         # all test files but the slowest; full npm test before a merge
 claude plugin validate .  # manifests (needs a recent Claude Code CLI)
 claude plugin test .      # the TypeScript mod's tests
 ```

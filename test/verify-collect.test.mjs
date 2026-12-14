@@ -880,6 +880,13 @@ test('0.9.28 history: an accept-violation commit is not a run; accepted places a
   assert.ok(ls.findIndex((l) => l.startsWith('accepted violations:')) > ls.indexOf(MARK));
 });
 
+test('0.10.2 an accepted rule place covers the same rule in the same file at any line, not another rule or file', () => {
+  const acc = parseAccepted('Accepted violation by t 2026-11-30: rule `X` — `a.ts:10`\n');
+  const run = '## Report\n\nrule X — fail — a.ts:42\nrule Y — fail — a.ts:42\nrule X — fail — b.ts:42\n';
+  assert.deepEqual([...findings(run, acc)].sort(), ['rule X b.ts:42', 'rule Y a.ts:42']);
+  assert.deepEqual([...findings(run, new Set(['rule X a.ts:7']))].sort(), ['rule X b.ts:42', 'rule Y a.ts:42'], 'Accepted finding keys too');
+});
+
 test('0.9.28 trend: two rules-only FAIL runs print rules menu: on this FAIL; history does not', () => {
   // 0.9.31: the first run is PASS-UNPROVEN, so only two judged FAILs — under the ceiling, the rules menu stays
   const root = repo();

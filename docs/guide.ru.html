@@ -183,7 +183,7 @@ footer{color:var(--faint);font-size:13px;padding:30px 0 50px;border-top:1px soli
 I-2 partial — нет проверяющего шага
 I-3 missing
 Coverage: 1.5/3 = 50% (partial counts 0.5) · verdict: FAIL</pre>
-  <p>PASS — без missing, без нарушений правил и покрытие ≥ 90 %. Дальше вопрос: <b>Apply all</b> / выбрать / ничего. <b>План правится только после твоего ответа</b>; строка <code>Coverage</code> записывается после <code>Project rules check</code>. Код check не трогает никогда.</p>
+  <p>PASS — без missing, без нарушений правил, без находок, сужающих intent, без открытых прошлых блокеров и покрытие ≥ 90 %. Approve — только после настоящего PASS или принятого вами остатка после третьего прогона. Дальше вопрос: <b>Apply all</b> / выбрать / ничего. <b>План правится только после твоего ответа</b>; строка <code>Coverage</code> записывается после <code>Project rules check</code>. Код check не трогает никогда.</p>
 </div>
 <div class="detail" id="d6">
   <h3>6 · Approve / Adjust, коммит, новая сессия</h3>
@@ -365,7 +365,7 @@ Written after plan: &lt;путь&gt;   (только для ретроспект
 
 <details class="skill"><summary><span class="pill core">порт</span><span class="name">/sattva:check</span><span class="what">Независимая проверка плана в чистых контекстах, до Approve.</span></summary><div class="body">
 <div class="tbl"><table><tr><th>Вызов</th><th>Что делает</th></tr>
-<tr><td><code>/sattva:check [intent] [план]</code></td><td>Агент-анализатор и агент-валидатор в чистых контекстах (Opus). Feasibility sweep: версии библиотек, деплой и env, генерация, privacy, вычисления, платформы, устаревший текст, необратимые действия. Для каждого <code>I-n</code> — covered / partial / missing, строка <code>Coverage: a/b = N%</code>. План правится только после твоего ответа; код не правится никогда.</td></tr></table></div>
+<tr><td><code>/sattva:check [intent] [план] [full]</code></td><td>Агент-анализатор и агент-валидатор в чистых контекстах (Opus). Feasibility sweep: версии библиотек, деплой и env, генерация, privacy, вычисления, платформы, устаревший текст, необратимые действия. Для каждого <code>I-n</code> — covered / partial / missing, строка <code>Coverage: a/b = N%</code>. План правится только после твоего ответа; код не правится никогда. Повторный прогон смотрит только изменения плана (<code>full</code> — всё), не больше трёх прогонов подряд; находка, сужающая intent, идёт в <code>/sattva:intent</code>.</td></tr></table></div>
 <h3>Как проверить, что сработал</h3>
 <ul><li>Отчёт по шаблону: группы находок, Summary (с Hidden/Adjusted by validator), строка на каждый I-n, <code>Notes</code>, <code>Coverage … verdict</code>.</li>
 <li>Покрытие: partial = 0.5; PASS при ≥ 90 %, без missing и нарушений правил.</li>

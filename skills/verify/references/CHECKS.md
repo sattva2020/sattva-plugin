@@ -27,6 +27,7 @@ If the project has tests and they were part of the plan (plan header `tests — 
 
 | Detection | Command |
 |-----------|---------|
+| `package.json` with a `test:fast` script | `npm run test:fast` — the line reads `test: npm run test:fast (fast set) → …`; the full `npm test` stays the gate before a merge |
 | `jest.config.*` or `vitest` | `npm test` |
 | `pytest` | `pytest` |
 | `go test` | `go test ./...` |
@@ -63,11 +64,21 @@ One line per check: `build: <command> → pass | pass (reused: …) | fail (<fir
 (with passed/failed counts), `lint`, `imports`. Keep the last ~20 lines of any failing output. Changed files in the
 command and each output line are in backticks (`verify.md` copies these lines; Prettier mangles a bare `__tests__`).
 
+One test run per machine: a `test` command first takes the lock of `scripts/test-lock.mjs` (the file `~/.sattva-test.lock` holds only `pid` and `since`). While another run holds it, collect waits, at most `SATTVA_TEST_WAIT_MS` (default 30 min), then the line is `test: <cmd> → not run (busy — pid <N>, since <ISO>)`, which is never a pass and never a failure. A dead owner or one older than 2 hours is taken over. `SATTVA_TEST_LOCK_FILE` names another lock file (for tests). Inside `node --test` collect takes no lock.
+
+A second command the plan names (a task's `check:`, `Done means:`) is written by the model as `second: <cmd> → pass | fail` under `## Checks`; a `fail` is a test failure (`LOOP.md`, history key `check: test failed`).
+
+`collect.mjs <plan> [base ref] --base` prints one line `base: <full sha> — <rule>` and runs no check: `/sattva:security` audits `git diff` from that sha.
+
 A timeout is `not run`, not a failure (limit: `SATTVA_CHECK_TIMEOUT_MS`, default 10 min; the line names the variable:
 `not run (timeout after 600 s — raise SATTVA_CHECK_TIMEOUT_MS)`). `pass (reused: …)` is a pass
 measured earlier on the same code: only this task's folder or docs/**/*.md changed since.
 
 ## Limits
+
+Each check runs through `scripts/run-tree.mjs`: at the limit the whole process tree of the check ends (by its PID), so the test lock is never released while a test run lives; a check killed by a signal, one that could not start and output over `SATTVA_CHECK_MAX_OUTPUT_MB` (default 256) keep their own `not run (…)` reason.
+
+The limit `SATTVA_CHECK_TIMEOUT_MS` counts from the start of the run itself, not from the start of the wait for the lock; the wait for another test run has its own limit (`SATTVA_TEST_WAIT_MS`, 30 min).
 
 A suite longer than the limit: raise `SATTVA_CHECK_TIMEOUT_MS` and run collect once more. Still too long → the test
 commands the plan names (`Done means:`, a task's `check:`) run as second commands: they prove their own rows, the
@@ -95,10 +106,13 @@ build or test judged nothing and is skipped). Lines for the verifier:
 - `delta: full — <reason>` — every row is judged. Reasons, in this order: `first verify`, `--full`, `history rewritten`
   (a commit listed under `commits:` of the past run is no longer an ancestor of HEAD), `base moved`, `plan header
   changed` (the `Level:`, `Settings:` or `Authority:` line differs; `Status:` does not count). The base is found on the
-  first-parent line, so merging main into the task branch neither moves it nor makes a full run.
+  first-parent line, so merging main into the task branch neither moves it nor makes a full run. The plan's and
+  `verify.md`'s history follows a move of the task folder (`git log --follow`): the base and the past runs stay what
+  they were before the move.
 - `delta: since <sha7> — <k> files changed since the last verify[; <m> more came in by merge (not counted)]` — only
   rows in `judge:` and plan rows not carried. `<k>` counts every file but `verify.md`, the plan and intent included, so
-  `0` means nothing changed. A rename counts as old path + new path; an untracked file older than the last verify commit
+  `0` means nothing changed. A rename counts as old path + new path, except the move of the task folder itself
+  (its old paths are dropped here and in `files:`); an untracked file older than the last verify commit
   is not counted (still carried as changed). `<m>`: files that only a merge commit on the first-parent line brought
   (main into the task branch) — not this task's change and not in the rules scope, but a row whose evidence names one
   is judged again.
@@ -125,6 +139,8 @@ build or test judged nothing and is skipped). Lines for the verifier:
 
 Then `--- record only (not for the verifier) ---`, and under it, for the record only:
 
+- `security: previous <Security gate line> in verify <sha7>; changed since: none | <k> files: <first 10>` — the last `Security gate: pass | warn | fail` line of an earlier judged run (its Checks, Report or Sweep) and the files changed since that run (the task folder and its former paths not counted). Facts only; whether the old audit still counts is `GATES.md` § Security gate. No earlier audit → no such line.
+
 - `edited: <id> (task text | row text | Done means line | intent line | cites I-n), … | none` — what plan / intent
   edits sent to judge.
 - `late watch: <ids> | none` — past `ok` rows (`## Report` or `## Carried`) whose files did not change, not sent by an
@@ -138,7 +154,7 @@ Then `--- record only (not for the verifier) ---`, and under it, for the record 
   its files, its plan text and the rows it cites are unchanged (the wrong-neighbour and not-run rules do not apply);
   not a finding. `accepted findings:` lists an accepted row id only while it is carried so.
 - ``accepted violations: rule `<source>` — `<file:line>`; …; rule … | none`` — every `Accepted violation by …` line of every
-  commit of `verify.md`. Not printed on a stop run.
+  commit of `verify.md`. Each covers its rule in that file at any line (`ACCEPT.md`). Not printed on a stop run.
 - `accepted findings: <key>; <key> | none` (I-7) — the keys of every `Accepted finding by <name> <date>: <key>` line
   (Decide at the ceiling, `ACCEPT.md`): a row id, `rule <source> <file:line>`, `Unrequested: …`, `Decision: …`,
   `review <file:line>`. They are not findings.

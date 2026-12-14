@@ -1,18 +1,18 @@
 // The panel's own registration on a hand-made engine, for the hooks/panel*.test.ts files.
-import { onStart, onTurn, register as registerPanel } from '../hooks/panel.tsx'
+import { onClear, onStart, onTurn, register as registerPanel } from '../hooks/panel.tsx'
 
 const PANE = 'sattva-panel'
 const PLAN_FILE = 'docs/sattva/2026-10-12-reminders/plan.md'
 export const files: Record<string, string> = {
   [PLAN_FILE]: '# Plan: reminders\n\nLevel: L · Mode: feature · Status: implementing\n\n## Tasks\n- [x] 1. a\n- [ ] 2. b\n',
 }
-const KID = { sessionId: 'kid', title: 'Kid', branch: 'b', isArchived: false, isRunning: false, startedBy: 'me', originCwd: 'E:/proj', worktreePath: 'E:/wt', sourceBranch: 'main' }
-const ROW = { id: 'kid', title: 'Kid', state: 'idle', ready: false, stage: 'implementing', done: 1, total: 3, code: 'approve', arg: '', next: '/sattva:plan p', wait: true }
+export const KID = { sessionId: 'kid', title: 'Kid', branch: 'b', isArchived: false, isRunning: false, startedBy: 'me', originCwd: 'E:/proj', worktreePath: 'E:/wt', sourceBranch: 'main' }
+const ROW = { id: 'kid', title: 'Kid', state: 'idle', ready: false, trail: { intent: null, status: 'implementing', done: 1, total: 3, verdict: null, stale: false, release: 0, steps: 0 }, code: 'approve', arg: '', next: '/sattva:plan p', wait: true }
 
 // The kit cannot raise a person's ui.close (only the plugin reaches that event), so the closing cases run the panel's own
 // registration on a hand-made `on` and `$`: one store, one queue of timers. `restart` registers again, as a reload does.
 export const bench = (store: Record<string, unknown>, o: any = {}) => {
-  const w: any = { list: JSON.stringify([KID]), rows: [ROW], runs: 0, now: 1, opened: 0, open: false, placed: true, shown: true, sid: 'sess-1', fail: false, commands: [] as string[], mcp: [] as string[], ...o }
+  const w: any = { list: JSON.stringify([KID]), rows: [ROW], runs: 0, now: 1, opened: 0, open: false, placed: true, shown: true, sid: 'sess-1', fail: false, commands: [] as string[], mcp: [] as string[], asked: [] as string[], stdin: [] as any[], out: {}, details: {}, ...o }
   const hooks: Record<string, any> = {}
   const state: Record<string, unknown> = { lang: 'ru', bound: ['2026-10-12-reminders'] }
   let queue: (() => void)[] = []
@@ -36,20 +36,33 @@ export const bench = (store: Record<string, unknown>, o: any = {}) => {
     mcp: { call: async (_: string, tool: string, args: any) => {
       w.mcp.push(tool)
       if (w.fail) throw new Error('no server')
-      return { isError: false, content: [{ type: 'text', text: tool === 'list_sessions' ? w.list : JSON.stringify(args.session_id === 'self' ? { sessionId: 'me', originCwd: 'E:/proj' } : KID) }] }
+      if (tool === 'get_session' && args.session_id !== 'self') {
+        w.asked.push(args.session_id)
+        if (w.failDetail === args.session_id) throw new Error('no such session')
+        return { isError: false, content: [{ type: 'text', text: JSON.stringify({ ...KID, ...w.details, sessionId: args.session_id }) }] }
+      }
+      return { isError: false, content: [{ type: 'text', text: tool === 'list_sessions' ? w.list : JSON.stringify({ sessionId: 'me', originCwd: 'E:/proj' }) }] }
     } },
-    process: { run: async () => { w.runs++; return { exitCode: 0, stdout: JSON.stringify({ rows: w.rows }) } } },
+    process: { run: async (_: string[], init: any) => { w.runs++; w.stdin.push(JSON.parse(init.stdin)); return { exitCode: 0, stdout: JSON.stringify({ rows: w.rows, ...w.out }) } } },
   }
   const on: any = (event: string, a: any, b: any) => { hooks[event] = b ?? a; return { catch: () => {} } }
   const restart = () => {
     ticks = []
-    registerPanel(on, {} as any, { nextButtons: () => [], costLine: () => '', ledgerKey: (p: any) => `cost:${p.file}` })
+    registerPanel(on, (o.options ?? {}) as any, { nextButtons: () => [], costLine: () => '', ledgerKey: (p: any) => `cost:${p.file}` })
   }
   restart()
   const rest = async () => { for (let i = 0; i < 20; i++) { const q = queue; queue = []; q.forEach((fn) => fn()); for (let j = 0; j < 30; j++) await Promise.resolve() } }
   return {
     $, w, hooks, rest, state, restart,
     start: async () => { await onStart($); await rest() },
+    // /clear: another session id, an empty $.state, no session.start; sattva.ts calls onClear; `bound`: what the next command binds
+    clear: async (bound = ['2026-10-12-reminders']) => {
+      w.sid = `${w.sid}+`
+      for (const k of Object.keys(state)) delete state[k]
+      Object.assign(state, { lang: 'ru', bound })
+      await onClear($)
+      await rest()
+    },
     turn: async () => { await onTurn($); await rest() },
     tick: async () => { [...ticks].forEach((fn) => fn()); await rest() },
     close: async (kind: string) => { let passed = 0; await hooks['ui.close']($, { id: PANE, origin: { kind } }, async () => { passed++; w.open = false }); return passed },

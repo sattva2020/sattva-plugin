@@ -20,7 +20,8 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -91,11 +92,13 @@ Keep going without asking while the next step needs no human decision; stop only
 3. **Runtime resources (worktree).** Only for `approved` / `implementing` (not release mode), once per session, as a
    command of its own: `node "${CLAUDE_SKILL_DIR}/scripts/worktree-check.mjs" --linked-only` — a static, read-only
    look for host ports, `container_name`, Compose project, volumes and networks that another worktree of this repo
-   also uses. One line (nothing to check) → show it or stay silent. A conflicts report → show its table and hint in
-   the chat and go on: no question, no stop — editing code in parallel is safe, only environments started at the same
-   time collide. Exit 1 → one line and go on. The final report gets `Worktree: <ok | конфликты: <ресурсы> | нечего
-   проверять>`.
-4. **Settings** are mandatory. Read the header line `Settings: tests — … · logging — … · docs — …`:
+   also uses. One line (nothing to check) → show it or stay silent. A conflicts report → one line (conflicts found:
+   <kinds of resource>), plus the rows and the hint only for an environment this plan starts, never the whole table; then
+   go on: no question, no stop — editing code in parallel is safe, only environments started at the same time collide.
+   Exit 1 → one line and go on. The final report gets
+   `Worktree: <ok | конфликты: <ресурсы этого плана | не этого плана> | нечего проверять>`.
+4. **Settings** are mandatory. Read the header line `Settings: tests — … · logging — … · docs — …` (a note in brackets is the
+   why; a condition in it, such as "fewer than 5 tasks → one commit at the end", is part of the value):
    - `tests — yes`: every task that changes behaviour gets a test in the same task.
    - `tests — tdd`: as `yes`, but test first — write the test, run it and see it fail for the expected reason, then
      write the code until it passes. A test that passes before the code is not a test of this task: fix it first.
@@ -109,9 +112,10 @@ Keep going without asking while the next step needs no human decision; stop only
    MUST / MUST NOT lines there override general habits. Follow the stack, import patterns, file
    placement and module boundaries they describe.
 6. **Context:** if the plan's `## Requirements Reconciliation` cites an `intent.md`, read it once — it explains *why*;
-   the plan stays the source of *what* and *how*. The intent is read-only here.
+   the plan stays the source of *what* and *how*. The intent is read-only here (one exception: 2.3).
 7. **Baseline first.** Run `git status`. If the plan file or the cited `intent.md` is untracked or modified and no code
-   has changed yet, commit them on their own first (e.g. `docs(plan): <slug>` by the project's convention; ask the user
+   has changed yet, commit them on their own first (e.g. `docs(plan): <slug>` by the project's convention,
+   the scope by Commit scope in 2.6; ask the user
    once if commits need approval) — otherwise the baseline plan is lost and `/sattva:verify` cannot measure drift. If
    code already changed, say so in one line and continue; the `Status: implementing` edit then goes into the first
    task's commit. Other uncommitted changes (not this plan's): warn in one line and continue; never stash or discard
@@ -150,12 +154,15 @@ created; a task with `BLOCKED:` is created and stays pending, the reason in its 
 `- [ ] R<n>.` lines are the tasks. Then `TaskUpdate` it to `in_progress` at 2.1 and to `completed` right after the box
 is ticked at 2.5. The plan's checkboxes stay the only state: the list is never read back to decide what is done; on
 resume (Step 0.1) it is rebuilt from the plan, never reused; when the two disagree, the plan wins and the list is
-corrected. No `TaskCreate` (`claude -p`, CI) → skip the list; the progress display below is enough.
+corrected. The app has its own plan tool (for example `update_plan`) → keep the list there instead, by the same rules;
+one update may close a task and start the next. Neither tool (`claude -p`, CI) → skip the list; the progress display below is enough.
 
 ## Step 2: Execute the current task
 
 **2.0 Beat.** Before each task: `node "${CLAUDE_SKILL_DIR}/scripts/owner.mjs" beat <plan> --stage implement`. Exit 3
 (`taken`) → STOP as "One session per plan" says, with no edit.
+A task handed to a subagent: this session runs `beat` before it hands the task out, and itself ticks and commits the task
+after the check; the subagent does none of the three (a rush stage is not such a subagent: it does all three itself).
 
 **2.1 Read the task** in full: its files, check and any cited Risks. Mark its live task `in_progress`.
 
@@ -179,19 +186,28 @@ corrected. No `TaskCreate` (`claude -p`, CI) → skip the list; the progress dis
 If an old plan lacks `## Requirements Reconciliation`, perform this gate from the task, the Original Request, project
 rules, and any authoritative sources they explicitly reference. Do not expand into unrelated research.
 
-**2.3 Implement.** Read the relevant files, make the changes, follow existing code patterns and the project rules.
+**2.3 Implement.** Read the relevant files, make the changes, follow existing code patterns and the project rules
+(they are checked against your diff before the full test run, see Final report).
 No reports or summary documents. Treat requirement, intent, rules and architecture files as read-only unless the task
-explicitly changes the owning file. If the work calls for a change to `CLAUDE.md` / `AGENTS.md` (new structure, new
+explicitly changes the owning file. The human changes a requirement in this chat → before the code, edit that `I-n` (a
+dropped one is struck through, never deleted), add their words to the intent's `## Decisions log` (a narrowed goal also to
+`Goal check:`) and edit the plan rows and tasks that cite it; commit them with the code.
+If the work calls for a change to `CLAUDE.md` / `AGENTS.md` (new structure, new
 convention), propose the edit to the user instead of making it yourself.
 
 **2.4 Verify.** Check the code compiles/runs, verify the functionality, fix immediate issues, and run the check named in
 the task. When a representative repository artifact defines the contract, exercise that artifact through the primary
 path rather than relying only on synthetic fixtures. That check proves the task, not the tree: the full suite runs once
 before the final report (Final report).
+A check the project rules demand for this kind of change (red on revert, for example) is due even when no task names it:
+run it before the final report, after the commits it needs; what it finds (a surviving mutation) is open work, not a note
+for later. Before you start a check again, make sure its earlier background run has ended.
 
 **2.5 Tick the box — immediately.** Right after the task is done, change `- [ ]` to `- [x]` for that task in `plan.md`
 (use Edit), then mark its live task `completed`. Never batch the ticks to the end; the plan is the source of truth for progress and for the next session.
 A task whose check runs in the background is done when that check is green: tick it after the result, not before.
+A run that changes the code for a while (mutations, red on revert) and was broken off may leave that change in the files:
+look at `git diff`, undo only that change and run it again before the tick.
 
 **2.6 Commit.** Commit after each task, or at the points marked in `## Commit Plan` when the plan has one, or once
 at the end with `commits — end` (step 3). Use a
@@ -199,7 +215,13 @@ conventional commit message by the project's rules (`type(scope): subject`). Do 
 project requires it. Before every commit run `git diff --cached --stat` (see Drift) and `beat` (2.0); `taken` → STOP
 without the commit.
 A pre-commit hook that fails or rewrites files (line endings, formatting) leaves no commit: check `git log -1`, stage
-the rewritten files and commit again; never skip the hook.
+the rewritten files and commit again; never skip the hook. Other lines the formatter rewrote in a file of this commit are
+neither drift nor unrequested work.
+`## Commit Plan` is a grouping, not a limit. A project rule that needs a separate commit (tests, for example), a blocked
+task in a group or a fix after the full run → split or add a commit and edit `## Commit Plan` in it (Drift). Where the
+project keeps a list of the task's commits, these test and fix commits belong in it.
+A check in the plan that compares with `main` (`git diff main`) means the point where this branch left it:
+`git diff $(git merge-base HEAD main)`.
 **Commit scope.** If the project has commitlint (`.commitlintrc*`, `commitlint.config.*`, or a `commitlint` key in
 `package.json`) with a `scope-enum` rule, use only a scope from that list — the closest one (e.g. `docs`), or no scope
 if the rule allows it; never a scope the hook rejects. No scope list → keep the Sattva scope (`docs(plan)`, `docs(release)`).
@@ -213,6 +235,9 @@ only an appended "Deviation" note — after the edit the plan must describe what
 commit run `git diff --cached --stat`: if code changed, the work deviated from the plan, and the plan file is not staged
 → stop, edit the plan, stage it, then commit. Work the plan did not ask for is "unrequested": do not add it; if it is
 needed, record it in the plan as a change first.
+A task's code in another repository the plan names cannot be staged together with the plan: commit it there (no stop needed),
+then at once commit the plan edit here, with `<repository>@<sha>` in the task's line of `## Implementation notes`.
+One part of the task done, the other waiting → the box stays `[ ]` with `BLOCKED:` for the waiting part.
 
 ## Implementation notes (decision journal)
 
@@ -222,19 +247,32 @@ between two ways, a workaround, a fact discovered in the code that changed the a
 
 `- <YYYY-MM-DD> Task <n> — <decision> — why: <reason> — evidence: <file:line | command → result>`
 
+When the evidence is a command, `<result>` is its output line as printed, not a retelling: verify does not count a retold
+result as proof. A check the plan names is run as the plan names it; a narrower run is recorded as narrower.
+
 Stage the line in the same commit as the code it explains (with the drift edit, when there is one). Routine work that
 follows the plan needs no line. Never rewrite earlier lines — the journal is append-only; a reversed decision gets a new
 line that says so. The final report adds `Implementation notes: <n> new lines`.
 
+## Ordinary obstacles — find the cause, try twice, then BLOCKED
+
+An ordinary obstacle — an error, a timeout, a busy or locked file, an empty result, a tool failure — is not a reason to stop. First find its cause: read the error text, the log, the file or the command output. Then try up to two different safe ways around it (another command or flag, a narrower scope, waiting for the lock, a retry after removing the cause). Only when both fail, write the `BLOCKED:` line below with what you tried, and go on with the independent tasks, if any.
+
+No attempt at all — straight to `BLOCKED: <reason> — tried: none — <why>` — when the way around would cross a boundary: a gate or hook, a prohibition of the project or the human, a denied permission or tool, a requirement, the plan owner (One session per plan), or the confirmation a risky or irreversible action needs. These rules never loosen those boundaries.
+
 ## BLOCKED goes into the table
 
 When a planned check or a mandatory step cannot run (no DB, no network, no dependencies, needs prod), keep it and write
-`BLOCKED: <reason>` into the **Verification evidence cell of that row** in `## Requirements Reconciliation`, and append it
-to the END of that task's `- [ ] N.` line (not a nested bullet). Write it literally: the word `BLOCKED`, a colon right after it, then the reason —
-`BLOCKED: smoke needs the DB`, never `BLOCKED (smoke):`; parsers count rows by the exact `BLOCKED:` prefix. A task whose
+`BLOCKED: <reason> — tried: <what was tried>` into the **Verification evidence cell of that row** in `## Requirements Reconciliation`, and append it
+to the END of that task's `- [ ] N.` line (not a nested bullet). Write it literally: the word `BLOCKED`, a colon right after it, the reason, then ` — tried: ` and what you tried —
+`BLOCKED: smoke needs the DB — tried: docker compose up db (no Docker), the SQLite fallback (the schema needs Postgres)`, never `BLOCKED (smoke):`; parsers count rows by the exact `BLOCKED:` prefix. When no attempt is allowed or a human must decide, write `— tried: none — <why>`. Older lines without `— tried:` stay valid. A task whose
 mandatory step is blocked stays `[ ]` with `BLOCKED: <reason>` — never `[x]`. Tell the user.
-A plan task with a step only a human can do (an interactive session, a design round, work another agent finishes) gets
-`BLOCKED: needs the human — <what>` the same way; the human's result lifts it in a later run.
+A plan task with a step only a human can do (an interactive session, a design round) gets
+`BLOCKED: needs the human — <what> — tried: none — a human decision` the same way; the human's result lifts it in a later run.
+A task's own step that waits for another session (its result, its turn; not the full run before the report) is not a human
+decision:
+`BLOCKED: waits for <session> — <what> — tried: <asked, when | none — <why>>`. Go on with other tasks; when it comes (check
+it at every resume), remove the `BLOCKED:` text in both places yourself and do the step.
 
 ## One session per plan
 
@@ -255,6 +293,9 @@ work (`;`, `&&`).
   tick, no commit. Same place (folder or cloud session) and branch = the same owner, so `/clear` and resume pass.
 - `release <plan>` after the last task of the run (every box `[x]` or `BLOCKED:`, or the end of release mode) and its
   commit.
+- Work on the plan after `release` (a late fix) → `take` first, `release` again after its commit.
+- The project's rules forbid publishing `sattva/owners` → do not call the script: say once that the plan is not guarded and
+  go on; the report line is `Владелец: off`.
 - A run that stops with boxes still open does not `release`: the record stays, and the next session in the same place
   and branch takes it back.
 - Exit 1 → say it once and go on; do not retry the call: the next `beat` writes the record again when no other session
@@ -264,6 +305,8 @@ work (`;`, `&&`).
 - The final report gets the line `Владелец: <remote>; <warning>` (`Владелец: off` when off).
 
 ## Final report — one line per table row
+
+**Open with the outcome.** The report starts with 2–3 plain sentences for a reader who did not follow the session: what is done; what is not done or not checked; what you need from the user (or that you need nothing). No internal codes in them — no `I-n`, `D<k>`, `R<n>`, row or task numbers, commit hashes or status tokens such as `BLOCKED`; name things in plain words. The line-by-line report, the count line, the `Blocked on me` / `Changed` / `Found` summary and `Next:` follow in their usual places.
 
 After the last task, walk `## Requirements Reconciliation` row by row, without merging rows, and report each as
 `<row> — pass | fail | not run | BLOCKED — <evidence: command + key output line, or file:line, or where to look>`.
@@ -275,8 +318,19 @@ calls); reading the rule or the code without that check is presence → `not run
 you just printed (not from memory); `a + b + c + d` must equal `n`, and `n` must equal the number of table rows —
 recount if it does not. If the plan has no reconciliation section, say so in one line.
 
+**Rules first.** After the last task and before the full test run, check every MUST / MUST NOT line of the project rules
+(Step 0, item 5) that applies to the changed files against the code this plan added or changed
+(`git diff <commit before the first task> -- <the plan's files>`, new files too): read the lines, do not answer from
+memory. Fix a break in every changed file of the plan, not only where you saw it first, and commit the fix. The report gets
+the line `Rules: <n> checked — fixed: <rule — file:line; …> | no breaks`; a break only a human can settle goes into `Blocked on me:`.
+
 Before the report, run the project's full test command once (the one `Settings:` names, else the project's test
-script) and report a red run as `fail` on the rows it covers. If `docs — yes`, run the documentation step
+script) and report a red run as `fail` on the rows it covers.
+Heavy runs go by turn (a project rule or the session that drives this one says so) → ask for the turn and run the tests of
+the touched files meanwhile. Another session's full run on this machine → start yours when it ends. No turn when all other
+work is done → the rows that only the full run proves are `not run — waits for <whose turn>`, and `Found:` says that the
+full run is left to verify.
+If `docs — yes`, run the documentation step
 `/sattva:docs update <affected topics>` and commit the result — unless a task of the plan already wrote the
 documentation `Settings:` names; then say so in one line.
 
@@ -303,7 +357,7 @@ followed only by the `Next:` line: decisions for a human go inside `Blocked on m
 `Next: /clear, then /sattva:verify <plan path>` (or `Next: /sattva:implement <plan path>` when tasks remain).
 Before it, the menu (see Choice at the end): all tasks done → `Verify in a clean session — /clear, then
 /sattva:verify <plan>` (Recommended) · `Verify now in this session` (small plan, small context) · `Stop here`;
-tasks remain → `Continue with task <n>` · `Pause here`. Release mode done → `Stop here` only, no menu.
+tasks remain → no menu while a ready task without `BLOCKED:` exists (Stop only for a reason); when you stop for one of those reasons, the menu is `Continue with task <n>` · `Pause here`. Release mode done → `Stop here` only, no menu.
 
 ```text
 Blocked on me: <what needs a human decision or action; next step: /sattva:verify <plan path> in a new session | none>
@@ -320,14 +374,20 @@ After each task print a short status so the user can follow without reading the 
 ✅ #2 — <task title>
 ✅ #3 — <task title>
 🔄 #4 — <task title>
-⏳ #5 — <task title> · ⏳ #6 · ⏸️ #7 BLOCKED: <reason>
+⏳ #5 — <task title> · ⏳ #6 · ⏸️ #7 BLOCKED: <reason> — tried: <what>
 Progress: 3/7 tasks
 ```
 
+**A long run in the background.** When it starts, say in one line what runs, about how long it takes and that nothing is
+needed from the user. Then take other work or wait for the notice that it ended; do not poll `git`, the clock or the log in a
+loop. When it ends, say the result. Do this also in a session that another session started: the user reads this chat too.
+
 When a task cannot proceed (unclear requirement, missing dependency, failing check you cannot fix within the task):
 say what blocks it in one or two lines, leave the box `[ ]`, and either ask the user (with AskUserQuestion) or — if the blocker is an
-environment limit — write `BLOCKED: <reason>` as above and continue with independent tasks. Never "fix" a blocker by
+environment limit and the two attempts of Ordinary obstacles failed — write `BLOCKED: <reason> — tried: <what was tried>` as above and continue with independent tasks. Never "fix" a blocker by
 quietly changing the requirement. If every remaining task is blocked, go straight to the final report.
+
+**Stop only for a reason.** While a ready task without `BLOCKED:` remains, take it now: do not end the turn with a menu or a list of what is left. You may stop with open tasks only when the user asked to pause or to do only this one task, you need the user's answer, the next action needs the user's confirmation, another session took the plan (One session per plan), or it is technically impossible to go on — and say which in one line.
 
 If you deliberately interrupt the session (a pause, a question to the user), say so in one line, e.g. "Pausing here:
 <why>"; the Stop hook allows an announced interruption.

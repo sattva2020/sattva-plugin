@@ -43,15 +43,16 @@ Only from `Accept the violation consciously` in the rules menu of `LOOP.md`; the
 the rules), so no second question. Append to `verify.md` one line per failing `rule` line of this run:
 ``Accepted violation by <git config user.name> <YYYY-MM-DD>: rule `<source:line>` — `<file:line>`; `<file:line>` `` — the places
 before `sites to cover:`, as the report lists them, each in backticks (Prettier rewrites a bare `__x__`). Then recompute the verdict by Step 4 without the accepted places
-(each `rule` line whose every `file:line` is accepted counts as pass); the `Verdict:` line of `verify.md` is never
+(each `rule` line whose every file is accepted for that rule counts as pass, at any line); the `Verdict:` line of `verify.md` is never
 rewritten:
 - PASS → set `Status: verified` and commit `verify.md` and the plan: `docs(verify): accept violation <slug>`, then
   `release --any` (**Owner record** below);
 - PASS-UNPROVEN → status unchanged; commit `verify.md` alone (`docs(verify): accept violation <slug>`), then ask the
   PASS-UNPROVEN menu of `AFTER-CHOICE.md`.
 
-It covers only the listed `file:line`: Step 1 prints them under `accepted violations:`, and a new place of the same
-rule in a later run is a finding again (FAIL). The Security gate and the `Architecture gate` are never accepted this
+It covers the rule in each listed file at any line — the judge names another line of the same file from run to run,
+so the line is not part of the match: Step 1 prints the places under `accepted violations:`, and a new file of the same
+rule, or another rule in the same file, in a later run is a finding again (FAIL). The Security gate and the `Architecture gate` are never accepted this
 way. Such a commit is not a run in the history.
 
 ## Decide at the ceiling — from the ceiling menu
@@ -61,7 +62,8 @@ judged run (its `## Sweep` included), keyed as Step 1 keys them: the row id (`Ta
 `Unrequested: …`, `Decision: …`, `review <file:line>`. Ask AskUserQuestion with at most 4 findings per call, one
 question per finding, buttons `Accept` / `Debt` / `Back to the plan`; the click is the confirmation (it names the
 finding), so no second question:
-- `Accept` → append to `verify.md` `Accepted finding by <git config user.name> <YYYY-MM-DD>: <key>`; an accepted row id
+- `Accept` → append to `verify.md` `Accepted finding by <git config user.name> <YYYY-MM-DD>: <key>`; an accepted
+  `rule <source> <file:line>` covers that rule in that file at any line, as above; an accepted row id
   covers the runs up to this commit: Step 1 carries the row as `carried: <id> — accepted — …` until its files or plan
   text change, and judged again it is a finding again;
 - `Debt` → the same line, plus a line in the plan's `## Debt` (placed as above):

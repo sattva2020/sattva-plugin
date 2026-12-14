@@ -50,7 +50,8 @@ test('review 1: a task, row or I-n deleted between runs is neither carried nor j
 });
 
 test('review 3: the unchanged-code rule reads the verdict of the run delta names, a stop run does not count', () => {
-  const skill = readFileSync(join(ROOT, 'skills/verify/SKILL.md'), 'utf8');
+  // Step 3b moved to JUDGE.md (plan verify-infra, Task 2)
+  const skill = ['SKILL.md', 'references/JUDGE.md'].map((f) => readFileSync(join(ROOT, 'skills/verify', f), 'utf8')).join('\n');
   const loop = readFileSync(join(ROOT, 'skills/verify/references/LOOP.md'), 'utf8');
   assert.doesNotMatch(skill, /last verdict FAIL and `delta: since/);
   assert.match(skill, /0 files changed`, run <sha7> FAIL/);

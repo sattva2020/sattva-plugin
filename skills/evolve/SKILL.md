@@ -1,8 +1,8 @@
 ---
 name: evolve
-description: "Sattva: turn the lessons of finished tasks into project rules. Reads fix plans (Root cause, Prevention), verify FAIL and Found lines, Implementation notes deviations, saved review and security findings and docs/notes; finds recurring patterns and stack pitfalls; proposes rules for .claude/rules/ — written only after you see the diff and say yes. Processed sources are logged in docs/sattva/evolve-log.md so a re-run skips them. `add [rule text]` writes one rule you dictate (dedupe, topic file, paths:) after the same diff and yes. Use for 'evolve', 'learn from our fixes', 'what keeps going wrong', after several fixes, and for 'add rule', 'remember this convention', 'always do X'. `skills [skill]` (only in the Sattva repository) proposes diffs to a Sattva skill's text from the feedback judge's findings, written to the working branch after a yes."
+description: "Sattva: turn the lessons of finished tasks into project rules. Reads fix plans (Root cause, Prevention), verify FAIL and Found lines, Implementation notes deviations, saved review and security findings and docs/notes; finds recurring patterns and stack pitfalls; proposes rules for .claude/rules/ — written only after you see the diff and say yes. Processed sources are logged in docs/sattva/evolve-log.md so a re-run skips them. `add [rule text]` writes one rule you dictate (dedupe, topic file, paths:) after the same diff and yes. Use for 'evolve', 'learn from our fixes', 'what keeps going wrong', after several fixes, and for 'add rule', 'remember this convention', 'always do X'. `skills [skill]` (only in the Sattva repository) proposes diffs to a Sattva skill's text from the feedback judge's findings, written to the working branch after a yes; each diff is first checked on the judge's cases and one counterexample by fresh subagents (a model assessment, not a run); only `accept` diffs are offered."
 argument-hint: "[all | plan | implement | fix | verify | <rules topic> | add <rule text> | skills [<skill>]]"
-allowed-tools: Read Write Edit Glob Grep Bash(git *) AskUserQuestion Bash(node *feedback.mjs*) Bash(npm test*)
+allowed-tools: Read Write Edit Glob Grep Bash(git *) AskUserQuestion Agent Bash(node *feedback.mjs*) Bash(npm test*)
 model: opus
 effort: high
 disable-model-invocation: true
@@ -27,7 +27,8 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -98,49 +99,112 @@ rules, no sources of Step 1, no 8-proposal cap. The script is `node '${CLAUDE_SK
 2. **Findings.** Run the script with `evolve` (and `--skill <skill>` when one was named). A line starting `Sattva evolve:
    nothing to do` → show it (with the possibly-fixed table if printed) and stop: nothing is written. A line starting
    `Sattva evolve: error` → show it and stop the same way. An output starting `## Sattva evolve` lists the findings to
-   take — key, address, class, source, version, text, evidence, note — and a "Possibly fixed" table. Anything else (no
-   output, another line) → show it and stop the same way.
+   take — key, address, class, source, version, text, evidence, note — a "Possibly fixed" table, and, if printed, the list
+   `### Other addresses of the same finding`: the keys and addresses where the judge put the same finding, also in another
+   skill, in "Possibly fixed" or already in the log. These keys are for reference only: a key that is not under "Findings to
+   take" gets no decision and no outcome in this run. Anything else (no output, another line) → show it and stop the same way.
 3. **Branch.** If the current branch is `main` (or `master`) or HEAD is detached, say so and stop before writing: Mode skills writes only to a
    working branch. It comes before any question, so that no answer is asked for and lost.
-4. **Read** only the cited sections in the working tree: `skills/<skill>/SKILL.md`, its `references/`, or `agents/<skill>.md`.
+4. **Read** the cited sections in the working tree: `skills/<skill>/SKILL.md`, its `references/`, or `agents/<skill>.md`.
+   Also read the Section text that step Check needs (CASE-CHECK.md § Run) and, read-only, every other place a finding names
+   (another section, file or skill); edits stay in this skill's files. Nothing else.
    A cited file that does not exist → its passage is gone (step 5).
 5. **Draft.** One minimal diff per section, answering every finding of that section that a change of the text can answer;
-   never a rewrite of the skill. A finding without a diff gets one of two marks, with the reason in one line — never with
+   never a rewrite of the skill.
+   **Section** = what the script counts: a `##`–`####` heading, or a line that starts with bold text (also after a number or
+   a bullet). A bold line ends at the next such heading or bold line; a heading ends at the next heading of the same or a
+   higher level. A heading or a bold line inside a code block counts too, as in the script. A heading and an item inside its
+   section (also under a nested heading) both need a diff → one diff, one check.
+   A diff answers a finding when it changes everything the finding says about this section; each key is judged by the change
+   of its own section.
+   A contradiction between this section and another section, file or skill counts as said about this section: the diff
+   answers it only if, with the other place as it is now, its new text alone removes the contradiction. The contradiction
+   rule comes first. What concerns only another place belongs to that place's key when there is one. No such key and the
+   place is outside this skill's text → the diff does not answer the finding until that part is fixed: `needs a script`,
+   name the file. No such key and the place is in this skill's text → the card names that part as `not covered`. That
+   place's own key = a key the output lists for this finding under `### Other addresses of the same finding`.
+   A diff that can change only part of this does not answer the finding: `needs a script` when the rest must change
+   outside this skill's text, `propose reject` when a partial change would be wrong.
+   Diffs of one run that answer the same contradiction should state the same rule: each must remove the contradiction
+   alone and also agree with the other diff's new text. After narrowing, compare them again before Ask. This compares the
+   texts, it is not a combined run of their cases. They do not agree (here or after narrowing) → The check outcomes do not
+   change, and there is no second narrowing. Both cards say that the diffs do not agree. If both diffs reach Ask, both
+   questions say that accepting both creates a new contradiction, so at most one should be accepted.
+   A finding without a diff that answers it gets one of two marks, with the reason in one line — never with
    neither: `propose reject` (the text already answers it — quote where; the passage is gone; the change would be wrong)
    or `needs a script` (the change belongs outside this skill's text — a script, another skill — name the file). A `section not found` note →
-   look for the passage by its meaning in the files of step 4 first.
-6. **Show** for each finding: the address `<skill> § <section>`, its class (the kind of problem), its key, and the diff of
-   its section as a unified diff together with the diff of its `CHANGELOG.md` line (step Write) — or, without a diff, its mark
-   and reason. Then the "Possibly fixed" table as it came — no
-   diffs for it. Nothing is written before the human's answer.
-7. **Ask** with AskUserQuestion (batch up to 4): one question per diff — `Accept` / `Reject`; one question per finding
-   without a diff (findings of one section with the same mark share it) — `Reject` / `Keep open`. Every finding ends with
-   exactly one outcome: accepted, rejected or open. Open — kept open, left without an answer, or answered in other words that
-   are none of the options — is not logged: it comes back next run. Only an edit of its section in `skills/<skill>/SKILL.md`
-   or `agents/<skill>.md`, by this run too, moves it to "Possibly fixed", where it is not offered again; an edit in
-   `references/` does not, and a finding whose note is `not checked` or `section not found` is not compared at all and
-   comes back. Say so in the question when this run has a diff for the same section.
-   AskUserQuestion is unavailable → the diffs are shown, nothing is written, stop.
-8. **Privacy.** In the skill text, commit messages, CHANGELOG and the log only record keys (`<record id>#<n>`) — never
+   look for the passage by its meaning in the files of step 4 first; its section is the one the same rule gives there.
+6. **Check** every diff before the human sees it: read `${CLAUDE_SKILL_DIR}/references/CASE-CHECK.md` and follow it, each diff
+   alone. In short: cases for the diff are at most 3 newest findings it answers (the other findings it answers get its
+   outcome and are marked `not run`; a finding marked `propose reject` or `needs a script` is never a case and gets no
+   outcome of the diff) plus one counterexample, all written with their expected behaviour before the first run; one fresh
+   subagent per case per version (the old text and the new one, never named), `model` from the checked skill's `model:`
+   (no `model:` → none passed, the card says `no model:`); the subagent gets the situation and the whole text under the
+   nearest `##`–`####` heading (no heading above → the file up to the first one; no such heading at all → the whole file;
+   a merged diff → the whole section of its topmost heading) — no project code.
+   Outcomes, in the order of its `## Outcome`: `accept`, `keep_old`, `narrow` (narrowed and checked once more, then
+   `narrow-accept` / `narrow-keep_old` / `narrow-postpone`), `postpone` (nothing to check it on, an unclear or failed answer).
+   Agent is unavailable → every diff `postpone`, the findings it answers are logged `checked postpone`, nothing is offered.
+7. **Show** for each finding: the address `<skill> § <section>`, its class (the kind of problem), its key, and the diff
+   that answers it as a unified diff together with the diff of its `CHANGELOG.md` line (step Write) — or, without a diff, its
+   mark and reason. A marked finding always shows its mark and reason, even when its section has a diff. For each checked
+   diff, its card from step Check: outcome and reason, the keys it answers, cases with the counterexample, the table
+   old text / new text where every cell is a model assessment, not a run, and the keys `not run` (a finding without a diff is
+   in neither list); the keys `not answered after narrowing`; the parts `not covered`; the other diff that answers
+   the same contradiction, and that the two do not agree when that is so. A diff whose outcome is not
+   `accept` / `narrow-accept` is shown with its reason and not offered. Then the "Possibly fixed" table as it came — no
+   diffs for it. Nothing is written before the human's answer, except the `checked` lines when no answer comes (step Write).
+8. **Ask** with AskUserQuestion (batch up to 4): one question per diff whose outcome is `accept` or `narrow-accept` —
+   `Accept` / `Reject`; a diff ending `keep_old` or `narrow-keep_old` is never accepted: the findings it answers get one
+   question — `Reject` / `Keep open`, as one finding without a diff; a diff ending `postpone` or `narrow-postpone` gets no question —
+   the findings it answers stay open and are checked again next run, unless an accepted diff of this run changed the text of
+   their section (see "Possibly fixed" below). One question per finding without a diff (findings of one
+   section with the same mark share it) — `Reject` / `Keep open`; a key `not answered after narrowing` gets none of its own.
+   The `Accept` / `Reject` question on a narrowed diff names every key `not answered after narrowing` and says that after
+   `Accept` it may move to "Possibly fixed" and not be offered again.
+   The `Accept` / `Reject` question on a diff also names every key of a postponed diff (`postpone` or `narrow-postpone`)
+   whose section contains the changed text, and says that after `Accept` it may move to "Possibly fixed" and not be offered
+   again. Keys noted `not checked` or `section not found` are exempt. Every question on a diff names the other diff that answers
+   the same contradiction, and when the two do not agree and both reach Ask, it carries the warning of step Draft.
+   Every finding ends with exactly one outcome: accepted, rejected or open.
+   Open — kept open, postponed, `not answered after narrowing`, left without an answer, or answered in other words that are none of the
+   options — is not logged as accepted or rejected (its `checked` line does not close it): it comes back next run. Only an
+   edit of its section in `skills/<skill>/SKILL.md` or `agents/<skill>.md`, by this run too, moves it to "Possibly fixed",
+   where it is not offered again — any edit inside the section counts, also one made for another section;
+   an edit in `references/` does not, and a finding whose note is `not checked` or
+   `section not found` is not compared at all and comes back. Say so in the question when a diff of this run changes any text
+   of the finding's section (for a heading, also an item or a nested heading inside it), whichever section the diff is for.
+   AskUserQuestion is unavailable → the diffs are shown, only the `checked` lines are logged (step Write), nothing
+   else is written, stop.
+9. **Privacy.** In the skill text, commit messages, CHANGELOG and the log only record keys (`<record id>#<n>`) — never
    project or task names, never quotes of the findings or of project code: skills and CHANGELOG go to the public repository.
-9. **Write** the accepted diffs with Edit, then the log (No diff accepted → only the log). A diff Edit cannot apply → its
-   keys stay open: name them, do not log them. Before the log, one line per accepted section whose Edit applied in
+10. **Write** the accepted diffs with Edit, then the log (No diff accepted → only the log). A diff Edit cannot apply → its
+   keys stay open: name them, do not log them as accepted. Before the log, one line per accepted section whose Edit applied in
    `CHANGELOG.md` under `## [Unreleased]` → `### Changed`, in the item for `/sattva:<skill>` (create the `### Changed` heading
    and the item if missing): what the text asks now, keys only through `docs/sattva/evolve-log.md`, no project or task
    names. An edit of `agents/<name>.md` goes into the item of the skill that dispatches it: `verifier` → `/sattva:verify`,
    `feedback-judge` → `/sattva:feedback`, `analyzer` and `validator` → `/sattva:check`, `review-validator` →
-   `/sattva:review`. Its diff is shown in step 6 with the diff of its section; a `Reject` of the section → no line. The log: the script with `evolved --skill <skill> --accepted <keys>
-   --rejected <keys>` (keys joined by `,`); show its line. The script alone writes these log lines. No key to log (every
-   finding open) → skip the call. A line starting `Sattva evolve: error` → correct the call once; still an error → show it
-   and stop: the edits stay uncommitted, name the keys that were not logged.
-10. **Test.** No edit was written → skip it, say so. `npm test` — longer than the tool's limit → run it in the background and
+   `/sattva:review`. Its diff is shown in step Show with the diff of its section; a `Reject` of the section → no line. The log: the script with `evolved --skill <skill> --accepted <keys>
+   --rejected <keys> --checked <key>=<outcome>,…` (keys joined by `,`; `--checked` for every finding a checked diff
+   answers, those `not run` included, and for no other — a negative result is logged too; a key `not answered after
+   narrowing` goes into none of the three lists); show its line. The script alone writes these log lines.
+   The `checked` lines need no yes: they record the check, not a decision. So they are logged also when no question was
+   asked, AskUserQuestion is unavailable, a question got no answer, or every answer is `Keep open`. An edit, a
+   `CHANGELOG.md` line, `accepted` and `rejected` need the human's answer.
+   No key to log (no accepted, rejected or checked key) → skip the call. A line starting `Sattva evolve: error` → correct the call
+   once. Correct only a slip in the call: a missing, repeated or misspelled key, or a pair that differs from the card; never change an
+   outcome to get `accepted` logged. An `accepted` key
+   whose outcome in the card is not `accept` or `narrow-accept` → no second call.
+   No second call, or still an error → show the error line and stop: the edits stay uncommitted, name the keys that were not
+   logged.
+11. **Test.** No edit was written → skip it, say so. `npm test` — longer than the tool's limit → run it in the background and
    wait for its result. Green → report. No result (broken off, timed out) → not green: leave the edits uncommitted, say that the tests
    did not run to the end, and stop like Red. Red → leave the edits uncommitted, show the failing lines of the output, and
     stop: do not revert, do not commit. Say that this run's log entry and its `CHANGELOG.md` lines are uncommitted with
     them: whoever discards the edits discards them too, or the findings stay logged as accepted.
-11. **End.** Mode skills never commits and never releases. Report: accepted, rejected and open keys, the CHANGELOG lines written,
-    `git status --short` of the touched files; an open `needs a script` finding goes to `Found:` with `/sattva:fix <what>`. `Next:` — review and
-    commit the edits, then the release steps of the project.
+12. **End.** Mode skills never commits and never releases. Report: accepted, rejected and open keys, the outcome of the check of
+    each diff, the CHANGELOG lines written, `git status --short` of the touched files; an open `needs a script` finding goes
+    to `Found:` with `/sattva:fix <what>`. `Next:` — review and commit the edits, then the release steps of the project.
 
 ## Where a rule goes
 

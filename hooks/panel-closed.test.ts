@@ -11,7 +11,7 @@ test('closed stays closed after a reload while the app does not answer, also aft
     expect(b.w.opened).toBe(1)
     await b.close('person')
     if (cleared) {
-      b.w.sid = 'sess-2'
+      await b.clear()
       await b.turn()
     }
     await reload(b, true)
@@ -37,7 +37,7 @@ test('closed before the app session is known: kept under it once it is, also aft
   await b.close('person')
   b.w.fail = false
   await b.turn()
-  b.w.sid = 'sess-2'
+  await b.clear()
   await reload(b, false)
   expect(b.w.opened).toBe(1)
 })
@@ -66,7 +66,7 @@ test('the command after /clear removes every mark this session wrote', async () 
   const b = bench(store)
   await b.start()
   await b.close('person')
-  b.w.sid = 'sess-2'
+  await b.clear()
   await b.turn()
   await b.command()
   expect(Object.keys(store)).toEqual([])

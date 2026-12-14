@@ -71,17 +71,19 @@ test('band cost: the sum of the ledger in the title, none without it, hidden whi
 // ---- the panel
 const PANE = 'sattva-panel'
 const KID = { sessionId: 'kid', title: 'Kid', branch: 'b', isArchived: false, isRunning: false, startedBy: 'me', originCwd: 'E:/proj', worktreePath: 'E:/wt', sourceBranch: 'main' }
-const ROW = (o: any = {}) => ({ id: 'kid', title: 'Kid', state: 'idle', ready: false, stage: 'implementing', done: 1, total: 3, code: 'approve', arg: '', next: '/sattva:plan p', wait: true, ...o })
+const TRAIL = (o: any = {}) => ({ intent: null, status: 'implementing', done: 1, total: 3, verdict: null, stale: false, release: 0, steps: 0, ...o })
+const ROW = (o: any = {}) => ({ id: 'kid', title: 'Kid', state: 'idle', ready: false, trail: TRAIL(), code: 'approve', arg: '', next: '/sattva:plan p', wait: true, ...o })
 // the app around the plugin: its session tools, the script, the panes
 const world = (on: any, o: any = {}) => {
-  const w: any = { list: 'No other sessions found.', rows: [], mcp: [], stdin: [], runs: 0, fail: '', opened: 0, open: false, placed: true, shown: true, surfaces: ['desktop'], detail: [], ...o }
+  const w: any = { list: 'No other sessions found.', rows: [], mcp: [], listed: [], stdin: [], runs: 0, fail: '', opened: 0, open: false, placed: true, shown: true, surfaces: ['desktop'], detail: [], ...o }
   on('session.surfaces', () => ({ value: w.surfaces }))
   on('mcp.call', ($: any, e: any) => {
     w.mcp.push(e.tool)
     if (w.fail === 'deny') return { deny: 'no server' }
     if (w.fail === 'isError') return { value: { content: [{ type: 'text', text: 'boom' }], isError: true } }
+    if (e.tool === 'list_sessions') w.listed.push(e.args)
     if (e.tool === 'get_session' && e.args.session_id !== 'self') w.detail.push(e.args.session_id)
-    const text = e.tool === 'list_sessions' ? w.list : JSON.stringify(e.args.session_id === 'self' ? { sessionId: 'me', originCwd: 'E:/proj' } : { ...KID, sessionId: e.args.session_id })
+    const text = e.tool === 'list_sessions' ? w.list : JSON.stringify(e.args.session_id === 'self' ? { sessionId: 'me', originCwd: 'E:/proj' } : { ...KID, createdAt: '2026-12-10T10:00:00.000Z', sessionId: e.args.session_id })
     return { value: { content: [{ type: 'text', text }], isError: false } }
   })
   on('process.run', async ($: any, e: any) => {
@@ -89,7 +91,7 @@ const world = (on: any, o: any = {}) => {
     w.stdin.push(JSON.parse(e.init.stdin))
     if (w.hold) await w.hold
     if (w.fail === 'run') return { deny: 'timeout' }
-    return { value: { exitCode: w.fail === 'exit' ? 1 : 0, stdout: w.fail === 'json' ? 'oops' : JSON.stringify({ rows: w.rows }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    return { value: { exitCode: w.fail === 'exit' ? 1 : 0, stdout: w.fail === 'json' ? 'oops' : JSON.stringify({ rows: w.rows, total: w.total }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('ui.panes', () => ({ value: w.open ? [{ id: PANE, title: 'Sattva', isShown: w.shown, isFocused: false, isPlaced: w.placed }] : [] }))
   on('ui.open', () => { if (w.openFails) return { deny: 'no panes' }; w.opened++; w.open = true; return { value: w.placed ? { isPlaced: true } : { isPlaced: false, reason: 'no-surface: none' } } })
@@ -113,7 +115,7 @@ test('own block: plan, checks, cost with this turn in it', RU, async ($, on) => 
   await $.session.start(START)
   await clock.settle()
   let t = await shown($)
-  expect(t).toContain('L · implementing · 2/3')
+  expect(t).toContain('L · implementing')
   expect(t).toContain('verify 🟡 PASS-UNPROVEN')
   expect(t).toContain('check 18/18 = 100%')
   expect(t).toContain('security warn')
@@ -182,22 +184,24 @@ test('the family goes to the script: parents, details once, a starting session i
   const w = world(on)
   const clock = mock.clock(on)
   const list = (starting: boolean) => JSON.stringify([
-    KID, { ...KID, sessionId: 'grand', startedBy: 'kid' }, { ...KID, sessionId: 'new', starting, worktreePath: undefined, originCwd: undefined }, { ...KID, sessionId: 'old', isArchived: true }, { sessionId: 'boss', title: 'Boss' },
+    { ...KID, cwd: 'E:/wt', lastActivityAt: '2026-12-10T12:00:00.000Z', sideChat: true }, { ...KID, sessionId: 'grand', startedBy: 'kid' }, { ...KID, sessionId: 'new', starting, worktreePath: undefined, originCwd: undefined }, { ...KID, sessionId: 'old', isArchived: true }, { sessionId: 'boss', title: 'Boss' },
   ])
   w.list = list(true)
   w.rows = [ROW()]
   await $.session.start(START)
   await clock.settle()
-  expect(w.detail).toEqual(['kid', 'grand'])
+  expect(w.detail).toEqual(['kid', 'grand', 'old'])
+  expect(w.listed[0]).toEqual({ linked: true, include_archived: true, limit: 300 })
   const s = (id: string) => w.stdin.at(-1).sessions.find((x: any) => x.sessionId === id)
   expect([w.stdin[0].self, w.stdin[0].originCwd]).toEqual(['me', 'E:/proj'])
   expect([s('kid').parentSessionId, s('kid').worktreePath, s('kid').sourceBranch, s('kid').branch]).toEqual(['me', 'E:/wt', 'main', 'b'])
   expect(s('grand').parentSessionId).toBe('kid')
   expect([s('new').isRunning, s('new').worktreePath]).toEqual([true, undefined])
+  expect([s('kid').cwd, s('kid').createdAt, s('kid').lastActivityAt, s('kid').sideChat, w.stdin[0].own]).toEqual(['E:/wt', '2026-12-10T10:00:00.000Z', '2026-12-10T12:00:00.000Z', true, []])
   w.list = list(false)
   await $.turn.complete(TURN)
   await clock.settle()
-  expect(w.detail).toEqual(['kid', 'grand', 'new']) // one look-up each
+  expect(w.detail).toEqual(['kid', 'grand', 'old', 'new']) // one look-up each
   expect([s('new').isRunning, s('new').worktreePath]).toEqual([false, 'E:/wt'])
 })
 
@@ -237,7 +241,7 @@ test('failure isolation: no app server, no process, no panes — the turn, the s
   await clock.settle()
   const t = await shown($)
   expect(t).toContain('нет данных о субсессиях')
-  expect(t).toContain('L · implementing · 2/3')
+  expect(t).toContain('L · implementing')
   expect(w.runs).toBe(0)
   const ui = await $.ui.mount({ surface: 'desktop', ...BAND() })
   expect(await ui.find({ key: 'plan-bar' })).toBeDefined()
@@ -318,14 +322,15 @@ test('unknown row and the marks', RU, async ($, on) => {
   const clock = mock.clock(on)
   const quiet = { wait: false, code: null, next: null }
   family(w, [
-    ROW({ title: 'A', state: 'unknown', ...quiet }), ROW({ title: 'B', ready: true, stage: 'verified', done: 3, ...quiet }), ROW({ title: 'C', state: 'working', ...quiet }),
-    ROW({ title: 'D\nx', stage: null, total: 0, ...quiet }), ROW({ title: 'E', state: 'waiting', ...quiet }),
+    ROW({ title: 'A', state: 'unknown', ...quiet }), ROW({ title: 'B', ready: true, trail: TRAIL({ status: 'verified', done: 3 }), ...quiet }), ROW({ title: 'C', state: 'working', ...quiet }),
+    ROW({ title: 'D\nx', trail: null, ...quiet }), ROW({ title: 'E', state: 'waiting', ...quiet }),
   ])
   await $.session.start(START)
   await clock.settle()
   const t = await shown($)
+  const go = '  ✓ план → ● код 1/3 → ○ проверка'
   expect(t.slice(t.indexOf('Субсессии') + 1, t.indexOf('План'))).toEqual([
-    '❔ A', '  неизвестно · implementing · 1/3', '✅ B', '  готово · verified · 3/3', '🔄 C', '  работает · implementing · 1/3', '⏸ D x', '  не работает', '⏳ E', '  ждёт · implementing · 1/3',
+    '❔ неизвестно · A', go, '✅ готово · B', '  ✓ план → ✓ код 3/3 → ✓ проверка', '🔄 работает · C', go, '⏸ не работает · D x', '⏳ ждёт · E', go,
   ])
 })
 
@@ -359,20 +364,22 @@ test('widget: one line of numbers, no buttons', async ($, on) => {
   await $.session.start(START)
   await clock.settle()
   const ui = await mountPane($, 'desktop', 'widget')
-  expect(await words(ui)).toEqual(['⏳ 2 · 🔄 1 · 2/3'])
+  expect(await words(ui)).toEqual(['⏳ 2 · 🔄 1 · plan'])
   expect((await ui.findAll({ type: 'Button' })).length).toBe(0)
   await ui.unmount()
 })
 
-test('widget without a plan sums the rows; without tasks there is no progress', async ($, on) => {
+test('widget without a plan: the finished tasks of the family, nothing without a count', async ($, on) => {
   stub(on)
   const w = world(on)
   const clock = mock.clock(on)
-  family(w, [ROW(), ROW({ id: 'b', done: 2, total: 2, wait: false })])
+  family(w, [ROW(), ROW({ id: 'b', wait: false })])
+  w.total = { done: 3, doing: 1, waits: 1, rest: 0 }
   await $.session.start(START)
   await clock.settle()
-  expect(await shown($, 'widget')).toEqual(['⏳ 1 · 🔄 0 · 3/5'])
-  family(w, [ROW({ done: 0, total: 0 })])
+  expect(await shown($, 'widget')).toEqual(['⏳ 1 · 🔄 0 · ✅ 3/5'])
+  family(w, [ROW()])
+  w.total = null
   await $.turn.complete(TURN)
   await clock.settle()
   expect(await shown($, 'widget')).toEqual(['⏳ 1 · 🔄 0'])
@@ -437,7 +444,7 @@ test('open, close, command: a closed panel stays closed, also after /clear; the 
   expect(store).toEqual({ 'panel:closed:me': true, 'panel:closed:sess-1': true }) // the only new keys
   const [opened, runs] = [b.w.opened, b.w.runs]
   await b.turn()
-  b.w.sid = 'sess-2' // /clear: a new engine session, the same app session
+  await b.clear() // /clear: a new engine session, the same app session
   await b.turn()
   expect([b.w.opened, b.w.runs]).toEqual([opened, runs])
   expect(await b.command()).toBe('Панель Sattva открыта.')

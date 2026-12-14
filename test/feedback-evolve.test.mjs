@@ -113,12 +113,34 @@ test('5: a section changed after the record\'s version is «possibly fixed», no
   assert.equal(fb.offerLine(envOf(store2), r), '');
 });
 
+test('5b: the rename to Sattva (0.10.0) alone is no change of a section, its heading included; a real change still is; only tags before 0.10.0 are read under the new name', () => {
+  const old = 'key' + 'stone', Old = 'K' + old.slice(1); // split: rename.mjs of docs/sattva/2026-11-26-rename-to-sattva must not rewrite it
+  const text = (n, N, run = 'Run it.') => `# ${N} · verify\n\n## Step 1 — collect\nRun /${n}:plan with ${N} and ${n.toUpperCase()}_OFF.\n\n## Called from /${n}:verify\n${run}\n\n`
+    + `### \`/${n}:verify accept <path>\`\nAccept with ${N}.\n\n## Step 2 — run\nformerly ${Old}\n`;
+  const r = repo(), store = tmp(), env = envOf(store), f = join(r, 'skills/verify/SKILL.md');
+  const tag = (v, t) => { writeFileSync(f, t); g(r, 'add', '.'); g(r, 'commit', '-qm', v); g(r, 'tag', `v${v}`); };
+  tag('0.9.48', text(old, Old));
+  tag('0.10.0', text('sattva', 'Sattva'));
+  const [a] = put(store, [judge([item({ section: 'Step 1 — collect' }), item({ section: `Called from /${old}:verify` }), item({ section: 'Called from /sattva:verify' }),
+    item({ section: `/${old}:verify accept` })], { plugin_version: '0.9.48' })]);
+  const out = fb.evolveReport({ skill: 'verify' }, env, r);
+  assert.match(out, /^4 to take · 0 possibly fixed/m, out);
+  for (const n of [1, 2, 3, 4]) assert.match(out, new RegExp(`^\\| ${a.id}#${n} \\|.*\\|  \\|$`, 'm'), `#${n} is checked against its section: no note`);
+
+  // real changes on top of the rename; the old name leaves a section of 0.10.0 → that is a real change too
+  writeFileSync(f, text('sattva', 'Sattva', 'Run it once.').replace('Accept with', 'Accept only with').replace(`formerly ${Old}`, 'formerly Sattva'));
+  const [b] = put(store, [judge([item({ section: 'Step 2 — run' }), item({ section: 'Step 1 — collect' })], { plugin_version: '0.10.0' })]);
+  const [take, fixed] = fb.evolveReport({ skill: 'verify' }, env, r).split('### Possibly fixed');
+  assert.deepEqual(keysOf(take).sort(), [`${a.id}#1`, `${b.id}#2`].sort());
+  assert.deepEqual(keysOf(fixed).sort(), [`${a.id}#2`, `${a.id}#3`, `${a.id}#4`, `${b.id}#1`].sort());
+});
+
 test('6: evolved writes the log; logged keys are never offered again and leave the threshold; a CRLF log reads the same', () => {
   const r = repo(), store = tmp(), env = envOf(store);
   const [j] = put(store, [judge([item(), item(), item()])]);
   assert.match(fb.offerLine(env, r), OFFER);
-  const res = cli(['evolved', '--skill', 'verify', '--accepted', `${j.id}#1`, '--rejected', `${j.id}#2`], { env, cwd: r });
-  assert.equal(res.stdout.trim(), 'Sattva evolve: 1 accepted, 1 rejected → docs/sattva/evolve-log.md');
+  const res = cli(['evolved', '--skill', 'verify', '--accepted', `${j.id}#1`, '--rejected', `${j.id}#2`, '--checked', `${j.id}#1=accept`], { env, cwd: r });
+  assert.equal(res.stdout.trim(), 'Sattva evolve: 1 accepted, 1 rejected, 1 checked → docs/sattva/evolve-log.md');
   const log = readFileSync(join(r, 'docs/sattva/evolve-log.md'), 'utf8');
   assert.match(log, /^# Evolve log\n\n## \d{4}-\d\d-\d\d — evolve skills \[verify\]\n/);
   assert.match(log, new RegExp(`^- ${j.id}#1 · accepted$`, 'm'));
@@ -159,7 +181,7 @@ test('9: no project or task name reaches the evolve output or the log', () => {
   const r = repo(), store = tmp(), env = envOf(store);
   const [j] = put(store, [judge([item(), item(), item()], { project: 'secret-proj', project_path: '/home/secret-proj', task: 'secret-task' })]);
   const out = fb.evolveReport({}, env, r);
-  fb.evolved({ skill: 'verify', accepted: `${j.id}#1` }, env, r);
+  fb.evolved({ skill: 'verify', accepted: `${j.id}#1`, checked: `${j.id}#1=accept` }, env, r);
   for (const s of [out, readFileSync(join(r, 'docs/sattva/evolve-log.md'), 'utf8')]) assert.ok(!/secret-(proj|task)/.test(s), s);
 });
 

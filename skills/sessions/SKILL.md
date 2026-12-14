@@ -21,7 +21,8 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -69,7 +70,7 @@ Run `node ${CLAUDE_SKILL_DIR}/scripts/triage.mjs classify <file> --self <your id
 stderr line and stop: an empty result would hide ready sessions.
 
 What the script checks, for the report's sake: a session is ready when it is idle, its branch is merged into its own
-`sourceBranch`, its folder has no uncommitted files (in an own worktree, no git-ignored files either — the archive
+`sourceBranch` (in an own worktree, the commit it stands on too), its folder has no uncommitted files (in an own worktree, no git-ignored files either — the archive
 deletes them; ignored folders such as `node_modules/` do not count), no live child session sits in or under it, and its unmerged plans
 (committed on its branch but not in `sourceBranch`, or uncommitted) are `verified` with no open `R<n>` in
 `## Release` — once merged, the plan lives in the base branch and its steps are the user's. A session with uncommitted files or a live child is never archived.
@@ -119,3 +120,7 @@ side-session event` with `/sattva:sessions` in the block.
   session per run.
 - Archiving is reversible (`unarchive_session`) but it removes the worktree: that is why the script never lets a session
   with uncommitted files or a live child through.
+- With the plugin option `economy` on, the Sattva mod runs this skill's orchestrator session on Sonnet; the child
+  sessions you start keep the model of their own stage (judgement stages ask for Opus themselves). A child for
+  `/sattva:implement` or `/sattva:fix verify` starts with `model: sonnet` (the mod adds it when you leave it out). A
+  merge conflict or a release decision goes to a subagent: `subagent_type: "general-purpose"`, `model: "opus"`.

@@ -376,7 +376,8 @@ test('I-2 only critical review items block', () => {
 });
 
 test('I-4 no review/security after the sweep', () => {
-  const v = text(SK).replace(/\s+/g, ' ');
+  // the correctness-review paragraph moved to AFTER-CHOICE.md (plan verify-infra, Task 2)
+  const v = [SK, 'skills/verify/references/AFTER-CHOICE.md'].map(text).join('\n').replace(/\s+/g, ' ');
   assert.match(v, /\*\*Correctness review — only when the plan had no sweep\*\* \(M, a plan before the sweep, `Sweep: not run`\): run the built-in `\/code-review`/);
   assert.match(v, /After a sweep neither runs/);
   assert.match(v, /on L without a sweep `\/sattva:review` first/);

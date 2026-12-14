@@ -72,7 +72,7 @@ Rules for the template:
   `Coverage: …`, written by `/sattva:check` (on M it is absent).
 - Every task is one checkbox line `- [ ] N. … — files: … — check: …`; detail goes on indented non-checkbox bullets.
   Never put a second `- [ ]` inside a task — hooks and implement count checkbox lines.
-- A blocked task gets `BLOCKED: <reason>` appended to the END of its `- [ ] N.` line (never in a nested bullet).
+- A blocked task gets `BLOCKED: <reason> — tried: <what was tried>` (or `— tried: none — <why>` when no attempt is allowed) appended to the END of its `- [ ] N.` line (never in a nested bullet); older lines without `— tried:` stay valid.
 - `## Commit Plan` only with 5+ tasks: a checkpoint every 3-5 tasks, grouped logically, conventional-commit messages.
   With fewer than 5 tasks: one commit at the end, no section.
 - No test tasks when Settings say `tests — no`; no summary/report task at the end ever.

@@ -13,7 +13,7 @@ judged on code that does not build or pass its tests. Write `verify.md` in the S
 lines and `cost:`; `## Carried` = `none`; `## Report` = `not judged — <build | test> failed (verifier not called)`;
 `## Verdict` = `FAIL — <build | test> failed`, `Late: none`. Commit it alone (`docs(verify): <slug>`). The final
 report names the failed check with the tail of its output from `## Checks`; `Next: /sattva:fix verify` — the failed
-check is its finding. No menu: no ceiling, no rules menu. A `not run` check (a timeout too) and a failing lint never lead
+check is its finding. No menu: no ceiling, no rules menu. A second command (`second: <cmd> → fail`) is a test failure: do not call the verifier; the run is a stop run like any failed `test:` (its history key is `check: test failed`). A `not run` check (a timeout too, `busy` too) and a failing lint never lead
 here: the verifier is called as usual. For the history this run is a FAIL whose findings are `check: <kind> failed`
 plus every finding of the run before it; the next run's delta counts from the last run that was judged.
 

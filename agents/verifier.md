@@ -176,8 +176,9 @@ verify). Report it on the line of the task/row it concerns.
 
 ## 7. Rework signal
 
-Compare `git log --format=%ad --date=short -- <intent>` with the plan's first commit
-(`git log --diff-filter=A --format=%H -- <plan>`, the last line): intent changed after →
+Compare `git log --follow --format=%ad --date=short -- <intent>` with the plan's first commit
+(`git log --follow --diff-filter=A --format=%H -- <plan>`, the last line; `--follow` looks past a move of the task folder,
+and the move commit itself is not an intent change): intent changed after →
 `rework signal: intent.md changed after the plan`. Same first commit → `not measurable (intent and plan first
 committed together)`.
 
@@ -191,6 +192,8 @@ Reconciliation rows, `I-n` lines or `Sattva Chain`; the `Sattva verify: <n> rows
 printed. There is no verdict: the code is not finished, and the final verify judges everything again.
 
 ## Output (exactly this shape)
+
+Your last message is the whole handoff: the caller reads only that message, so it carries every result your output format asks for — verdicts and paths included — and relies on nothing you said earlier.
 
 ```text
 Sattva verify: <plan path> · base <ref>

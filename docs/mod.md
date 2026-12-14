@@ -30,15 +30,26 @@ Sattva ships a small TypeScript [mod](https://code.claude.com/docs/en/plugins/mo
   lands in the prompt box, and only what the plan does not hold is lost. **Save and start** is the usual handoff: one
   re-read, the agent updates the plan, then `/clear`. Sending any message hides the band. Leaving for more than an
   hour? Run `/sattva-handoff` before you go, while the cache is still warm and the write-up is cheap.
-- **Side panel** (Claude Code Desktop; no errors in the terminal or VS Code, but the look is not guaranteed there) —
-  *Waiting for you* with the reason and the next command, this session's child sessions (stage, task progress, working
-  or waiting; what cannot be known shows as *unknown*), the plan, the checks and the cost. Its one button only puts the
-  plan's next command into the prompt box. Refreshed after a turn and every 30 seconds while it is seen, with no model
-  call; when a read fails, the last data stays with a *stale · data from HH:MM* mark. It opens by itself when the
-  session has a plan or child sessions; once you close it, it stays closed in that session, and `/sattva-panel` opens
-  it again. It reads `~/.claude/sessions` (the engine's list of live sessions), the app's list of child sessions, git
-  and plan files; nothing is sent, message texts are not read, and only the fact of closing is stored. To turn it off,
-  set the plugin option *Side panel* (`panel`) to off.
+- **Side panel** (Claude Code Desktop; no errors in the terminal or VS Code, but the look is not guaranteed there).
+  On top, an overall bar: how many tasks of this session and of every session below it are done, in progress, waiting for
+  you, idle or unknown. A task is done when `verify` passed and all its release steps are closed; ticked plan items alone
+  never make it done. Finished tasks of archived sessions stay in the count, abandoned ones are left out. Below it, a
+  roadmap bar when the project has `docs/roadmap.md`. Then *Waiting for you* with the reason and the next command, this
+  session's child sessions (working or waiting, with the stage trail `intent → plan → code → check → release`), the plan
+  with the same trail, the checks and the cost. Its one button only puts the plan's next command into the prompt box.
+  Refreshed after a turn and every 30 seconds while it is seen, with no model call; when a read fails, the last data
+  stays with a *stale · data from HH:MM* mark. It opens by itself when the session has a plan or child sessions; once you
+  close it, it stays closed in that session, and `/sattva-panel` or the **panel** button above the prompt opens it again.
+  It reads `~/.claude/sessions` (the engine's list of live sessions), the app's list of child sessions with the archived
+  ones, git and its reflog, the task files and `docs/roadmap.md`. Two limits: git keeps the reflog for 90 days, the app
+  lists up to 300 sessions; what cannot be known shows as *unknown*. Nothing is sent, message texts are not read, and only
+  the fact of closing is stored. To turn it off, set the plugin option *Side panel* (`panel`) to off.
+- **Economy mode** — the plugin option `economy`, off by default. The mod runs each stage on the model that fits: Opus for
+  judgement (grill, intent, plan, check, review, security, fix of a bug), Sonnet for execution (implement, verify, docs,
+  fix after verify), Haiku for Explore subagents. The model only goes up (Sonnet → Opus), never down. A model you picked by
+  hand during a session is never touched; a pick made before the first message, or right after `/clear`, looks like the
+  starting model, so the stage model applies. The band shows `economy · <model>`; `/sattva-economy off|on|status` switches
+  it for one session.
 - **Interface language** — the band, buttons and toasts come in English, Russian, German, French or Spanish. The
   plugin option *Interface language* (`auto` by default) picks one; `auto` follows Claude Code's own `language`
   setting (`"language": "russian"`, `"Deutsch"`, … — the name or the self-name, any case), anything else is English.

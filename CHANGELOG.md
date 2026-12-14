@@ -5,6 +5,259 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.6] — 2026-12-14
+
+### Added
+- **One test run per machine.** `npm test` goes through `skills/verify/scripts/test-lock.mjs`: a second run on the same machine
+  waits for the first (up to 30 minutes, `SATTVA_TEST_WAIT_MS`) and a stale lock (dead pid, older than 2 hours) is taken over. verify's collect
+  takes the same lock; when it is busy the test line is `not run (busy — pid …, since …)`.
+- **`npm run test:fast`.** All test files but the slowest (`test/run-fast.mjs`, list `SLOW`); the full `npm test` still runs before a merge.
+  verify's collect runs `test:fast` when the project has it and marks the line `(fast set)`.
+- **`collect.mjs <plan> --base`** prints the diff base; `/sattva:security` takes it from there.
+- **`security:` line** under the record-only marker: the gate line of the earlier audit and the files changed since.
+- **`second: <cmd> → pass | fail`** in `## Checks` for a second command the plan names; `fail` is a test failure.
+- **The run limit ends the whole check.** collect runs build, test and lint through `skills/verify/scripts/run-tree.mjs`:
+  at the limit the check's process tree ends by its PID, so the test lock is not released while tests still run; a
+  killed or not-started check keeps its `not run (…)` reason. `SATTVA_CHECK_MAX_OUTPUT_MB` sets the output limit (default 256).
+- **`skills/verify/scripts/answer.mjs`** copies a subagent's last answer from its journal (`print`, `fill`, `refs`), so
+  the verifier's report is never retyped.
+- **Economy mode** (plugin option `economy`, off by default). The Sattva mod runs each stage on the model that fits —
+  Opus for judgement stages (grill, intent, plan, check, review, security, fix of a bug), Sonnet for execution
+  (implement, verify, docs, fix after verify), Haiku for Explore subagents — and the model only goes up, never down.
+  A model chosen by hand in the picker during a session is never touched (a pick made before the session's first message, or right after /clear, looks like the starting model, so the stage model applies). `/sattva-economy off|on|status` per session; the band shows
+  `economy · <model>`. Child sessions for implement and fix after verify start on Sonnet; merge conflicts and the
+  release decision go to an Opus subagent. Re-runs of verify are unchanged by this mode. CI now runs Node 24.
+
+### Changed
+- **`/sattva:check` — a repeated run checks only what changed.** The analyzer gets the diff of the plan since the last
+  check (a snapshot kept in git, no new file) and opens code only for the changed tasks; a measured run cost 41% of a
+  full one. `full` forces a whole check. The Coverage line now carries the run number and the snapshot id.
+- **One rule for a new run.** `check § Step 5` says when another run is needed and starts it itself; at most three in a
+  row, then a menu. `check § After the report` and `plan § Before approval` offer Approve by the same condition.
+- **A finding that narrows an accepted intent** goes to `/sattva:intent` with the next decision number, never into the plan.
+- `check § Step 5` apply: one numbering rule, edits only after the user's answer, counters by task and section.
+- verify's judge and gate texts moved from `SKILL.md` to `references/` (`JUDGE.md`, `GATES.md`, `AFTER-CHOICE.md`).
+- The Security gate is mandatory at any level when the plan has `Threats:` or the diff touches rights, roles, login,
+  sessions or access checks; an audit that is needed but missing is `not proven`.
+- `## Carried` rows count as `ok`; a carried `BLOCKED` row counts as `BLOCKED`.
+- A moved task folder (`docs/keystone/<task>` → `docs/sattva/<task>`) is counted once, under its new path (from fe2db1e);
+  a plan moved out of a parent folder no longer hides that folder's files.
+- A previous Security gate `fail` with changed code means an audit of the whole diff; a vulnerability the verifier names
+  turns a `pass` gate into `fail (corrected by verify)`. The sweep's finder and validator answers come from their journals.
+
+### Fixed
+- **Mod — `/clear` no longer turns the panel and the buttons English.** `/clear` wipes the mod's state, and what was written
+  only at the start of a session stayed lost. Now it is put back at once: the language, the folder file links resolve from,
+  the hint of a plan nobody works with yet, that the panel is open (the band offered a second "panel" button), that the
+  person closed it (with a silent app it opened again by itself), and the panel's child sessions (it said "no data"). The
+  plan of the old conversation and its `Next:` buttons stay empty, as before.
+- **Mod — stage cost after `/clear`.** Claude Code's cost counter starts from zero at `/clear`, and the meter still compared
+  with the old figure: the first turn of the new conversation was missing from the plan's cost, in part or in full. What a new
+  conversation spent on something else also went to the old plan as `other`. Both are fixed; a stage run before the plan
+  existed (`intent`) still reaches the plan over `/clear`.
+
+## [0.10.5] — 2026-12-11
+
+### Added
+- **Side panel — overall progress.** A bar on top counts the tasks of this session and of every session below it: done,
+  in progress, waiting for you, idle or unknown. A task is done when verify passed and all its release steps are closed;
+  ticked plan items alone never make it done. Tasks of archived sessions stay in the count, abandoned ones are left out.
+  Without child sessions there is no bar.
+- **Side panel — stage trail.** This session's plan and every child session show `intent → plan → code → check → release`
+  in place of the bare count of ticked items; a failed check is named in words and in colour.
+- **Side panel — roadmap bar**, drawn when the project has `docs/roadmap.md` with milestones `- [ ] M-1 …`; a milestone
+  is in progress when the `intent.md` of a task names it in its header (`Roadmap: M-1`).
+
+### Changed
+- The minimized panel shows finished tasks (`✅ 3/7`) instead of ticked plan items, and the current stage of the plan
+  when there are no child sessions.
+- To tell which task a session worked on, the panel also reads the git reflog of this and the child sessions and asks the
+  app for archived sessions. Limits: git keeps the reflog for 90 days, the app lists up to 300 sessions; what cannot be
+  told is shown as unknown. Nothing is sent, no model is called.
+- **`/sattva:implement` — gaps the agents' feedback named** (keys in `docs/sattva/evolve-log.md`):
+  - before the full test run it checks every MUST / MUST NOT line of the project rules against the code of the plan,
+    fixes the breaks and reports one `Rules:` line;
+  - a check the project rules demand is run even when no task names it; a check is not started twice at once; the change a broken-off
+    run left in the code is undone before the tick; a full run that has to wait for its turn is reported as `not run` with the
+    reason, not replaced silently;
+  - commits: the baseline commit follows the project's scope list too; `## Commit Plan` is a grouping that may be split or
+    extended, with the plan edited in the same commit; a formatter's rewrite is not drift; a check against `main` compares with
+    the merge base; a subagent that does a task neither commits nor ticks;
+  - waiting for another session has its own `BLOCKED:` wording and is lifted without the human; work after `release` takes the
+    plan again; a project that forbids the service branch works without the guard and says so;
+  - the worktree check shows one line and only the rows of an environment the plan starts; a condition in brackets in
+    `Settings:` is part of the value;
+  - code in another repository: commit there, then the plan edit here with that commit's hash;
+  - the human changes a requirement during the work → the intent line, their words in the Decisions log and the plan rows are
+    edited in one commit;
+  - evidence in Implementation notes is the printed output line, not a retelling; a run narrower than the plan's says so;
+  - a long background run is announced (what, about how long, nothing needed from the user) and not polled in a loop; the app's
+    own plan tool may hold the live task list;
+  - early check (rush): the tasks' own test command is passed on when `collect.mjs` finds no test config; `not proven` gets no
+    line in the notes.
+- **Every skill: `Next: nothing now` says whether the user has to do anything.** The sentence before that line now says it,
+  so a waiting line is no longer read as a request to act.
+- **`/sattva:fix` — the worktree check shows one line**, plus the rows only for an environment the plan starts, as
+  `/sattva:implement` does.
+
+### Fixed
+- **`/sattva:verify` — a plan older than the branch no longer pulls main's commits into the task.** When the plan
+  came with main (or a merged task went on in a new branch), the diff base is the branch's fork point from `main`
+  (`master`): main's own commits before it, often other tasks', are no longer this task's files. The base line says
+  so; a base ref still judges earlier commits too.
+- **`/sattva:sessions` — no archive while the worktree holds unmerged commits.** A session whose branch is merged but whose
+  own worktree stands on another commit (detached HEAD, another branch) that the base does not have now waits for the merge:
+  the archive would remove that worktree. A tag named like the base or the session branch no longer stands for the branch.
+
+## [0.10.4] — 2026-12-10
+
+### Security
+- **Dispatch — settings moved out of the repository, nothing from the project runs by itself.** In 0.10.1 the settings
+  lived in `.claude/sattva-dispatch.json` of the project, so a cloned repository could switch dispatch on and choose
+  the command that `auto` then ran; the prompt could be a command argument (`{prompt}`), a command template could
+  point at a program or script inside the project, the answer was written into the project next to the plan, and a
+  timeout did not stop what the agent had started. Now:
+  - Settings are read only from `~/.claude/sattva-dispatch.json` (`$CLAUDE_CONFIG_DIR` when it is set), never from a
+    file inside the repository (`config-in-repo`), and only for the projects listed in `projects`. Without the file,
+    or with the project not listed, nothing happens. `.claude/sattva-dispatch.json` in a project is no longer read;
+    while it exists, every result carries a `notice` that says where to move it.
+  - The prompt reaches every agent on `stdin` only; a CLI that cannot read `stdin` cannot be used, and `{prompt}` in a
+    template is refused (`prompt-in-argv`).
+  - `manual` mode (the default) writes the prompt to a file in `~/.claude/sattva-dispatch/` and prints a ready command;
+    it starts nothing.
+  - On Windows `.cmd` and `.bat` files run through `cmd.exe /d /s /c` with every value quoted, after a check that
+    refuses values that are unsafe there (`unsafe-arg`); `.exe` files run directly. A command is an argv template,
+    never a shell string. A path with spaces goes in quotes, for example
+    `"command": "'C:\\Program Files\\nodejs\\node.exe' 'D:\\tools\\my cli\\agent.mjs'"`; the quotes are removed.
+  - `timeoutMs` is capped at `2147483647`; at the timeout the whole process tree is killed.
+  - The answer is saved in `~/.claude/sattva-dispatch/` next to the prompt (`dispatch-<phase>.<id>.answer.md`), not in
+    the project: only the latest answer
+    of a phase per worktree, kept until it is replaced or deleted; it may hold fragments of the code. It is tied to
+    the code, plan and settings it was made for, and a changed file during an `auto` run drops it (`target-changed`).
+  - A custom `auto` command does not run when its program or an argument points at a file of the project
+    (`project-file`); relative program paths are refused (`relative-command`); the `PATH` that git, the lookup and the
+    CLI get holds no project folders.
+  - Dispatch switches off by removing the phase, the project from `projects`, or the whole file.
+
+  **Moving from 0.10.1.** (1) Check the old `.claude/sattva-dispatch.json` and move the settings you need into
+  `~/.claude/sattva-dispatch.json`. (2) Add `projects` with the absolute paths of the repositories that may dispatch;
+  without it dispatch is off. (3) Remove `{prompt}` and the flag before it from your own templates: the prompt now
+  comes on `stdin`. (4) Replace a relative program path with a name from `PATH` or a full path. (5) Check commands
+  with quotes and apostrophes: quotes now group an argument and are removed (`--json={"a":1}` becomes `--json={a:1}`),
+  a lone apostrophe is an error. (6) Keep the programs and scripts for `auto` outside the project: a CLI installed
+  inside it (`node_modules/.bin`) is not found, and a custom command that points into the project does not run
+  (`project-file`). (7) Give every direct `dispatch.mjs review` call a target: `--diff staged`, `--diff unstaged`,
+  `--base <ref>` or `--base <oid> --head <oid>`; without one it exits with 2. (8) Delete the settings file from the
+  project and, if the answers are no longer needed, the old `dispatch-<phase>.md` files next to the plans: they are
+  not read any more.
+
+  **Before rolling back to 0.10.1, switch `auto` off there**: set `"mode": "manual"` or remove the file. 0.10.1 reads
+  `.claude/sattva-dispatch.json` of the project and runs its commands itself.
+
+### Fixed
+- **Dispatch — review target and PR.** `review` now sends the diff it reviewed: `--diff staged`, `--diff unstaged` or
+  `<ref>...HEAD`; a PR goes as `--base <baseRefOid> --head <headRefOid>` (full commit ids, no `--plan`), and the CLI
+  reads files from `git show <head>:<path>`, never from disk. A commit missing from the local git is
+  `pr-not-local`; nothing is fetched.
+- **Dispatch — the answer is bound to its code.** The saved answer is tied to the phase, agent, model, command, prompt,
+  target, plan, intent and the files git sees; an edit, a commit or another setting makes it stale, and in `auto` the
+  earlier answers of the phase are removed before the run.
+- **Dispatch — output and arguments.** The agent's own output goes to stderr as `| ` lines, so it cannot forge the
+  result line; empty and failed runs are separate reasons (`empty-output`, `exit`), and a value that cannot pass
+  safely through PowerShell or `cmd.exe` is refused before anything is written.
+- **Dispatch — reports and waiting for the result.** The skills run the call in the background, wait for the result
+  line, and report one `Dispatch:` line (`no result`, `permission denied`, `answer not readable` are one line each,
+  never retried); `noop` shows only its `notice`.
+- **`/sattva:sessions` — the verdict of `verify.md`.** The first `Verdict:` of the header (before the first `##`
+  heading) is read; a verdict quoted further down no longer changes the next step.
+- **`/sattva:sessions` — the sort starts no program of the project.** The script that sorts child sessions
+  starts git without the project's folders on `PATH` and with the project's own programs (fsmonitor, filters, signature
+  checks) switched off, and a changed submodule now counts as uncommitted work.
+- **`/sattva:verify` — a big output is no longer called a timeout, and many changed files no longer fail the lint.** The
+  script that runs build, test and lint reads up to 256 MB of output (it was cut off at 1 MB, git calls too). It says
+  `timeout` only when the time really ran out; too much output, a kill signal and a command that could not start are
+  `not run` with their own reason. A long list of changed files goes to eslint, ruff and py_compile in portions, still one
+  line in the report; the time limit covers all portions together.
+
+## [0.10.3] — 2026-12-06
+
+### Added
+- **`--coupling` — opt-in module-coupling lens in `/sattva:review` and `/sattva:plan`.** Off by default, never
+  automatic. Review looks at the boundaries the diff touches: producer → shared knowledge → consumer, each with
+  `file:line`, a concrete propagation, strength / distance / volatility in words, an alternative only with its cost.
+  Findings carry `[coupling]` in the usual sections (preference = suggestion, no new gate), the validator judges them by
+  the same `skills/review/references/COUPLING.md`, and the report gets a `Coupling:` line (count or "no violations at
+  the touched boundaries"). Plan puts its conclusions into Risks and task text. Ignored by `review rules` and the verify
+  sweep. Idea from AI Factory 2.22 `+coupling`; the text is Sattva's own.
+
+### Changed
+- **The model docs say when a skill's `model` applies.** Only when a person runs the skill with `/name`, and only for
+  that turn; when Claude runs the skill, the session keeps its model (README, `docs/skills*.md`, `/sattva:start`).
+- **`/sattva:fix` and `/sattva:qa`: Explore runs on Haiku and collects facts only.** The main model draws the
+  conclusions. A test checks the model of every subagent launch in the skills; the only exception is the case check of
+  `/sattva:evolve`.
+- **Sattva agents hand off in their last message.** Each of the five agents is told that the caller reads only its last message; the output format is unchanged.
+- **`/sattva:implement` and `/sattva:fix` finish the work.** An ordinary error is first diagnosed and worked around up to twice; `BLOCKED:` now records what was tried (`— tried: …`), older lines stay valid; implement does not end the turn with a menu while a ready task remains.
+- **`/sattva:implement` report opens with the outcome.** 2–3 plain sentences before the line-by-line report. The effect on agent behaviour is not measured.
+
+### Fixed
+- **Feedback: no evolve offer with `SATTVA_FEEDBACK=off`.** The summary no longer ends with the line that offers Mode skills of `/sattva:evolve`: with feedback off that mode only answers `feedback is off`.
+- **Mode skills of `/sattva:evolve` and the offer line — the rename to Sattva no longer hides findings.** A section whose text or
+  heading differs from its tag before 0.10.0 only by the old plugin name is to take again, not "Possibly fixed"; a real
+  change still is. A section that a record of a version before 0.10.0 names by the old plugin name now finds its present
+  heading (in evolve and in the summary rows). Stored records are not changed.
+
+## [0.10.2] — 2026-11-30
+
+### Changed
+- **`/sattva:evolve` (Mode skills) — each diff is checked on examples before you see it.** For every diff of a section,
+  fresh subagents read the old and the new text on up to 3 of the judge's findings that the diff answers and one
+  counterexample, all written before the run (a model assessment, not a run). A section is what the script counts (a
+  `##`–`####` heading or a line that starts with bold text); a subagent sees the whole text under the nearest heading.
+  Outcomes `accept` / `keep_old` / `narrow` (narrowed and checked once more) /
+  `postpone`; only `accept` diffs are asked `Accept` / `Reject`, a `keep_old` diff's findings are asked `Reject` /
+  `Keep open`, a `postponed` one comes back next run. The outcome of every checked finding is logged as a `checked` line in
+  `docs/sattva/evolve-log.md`; it does not close the finding. The log takes `accepted` only with
+  `accept` or `narrow-accept` of the same key in the same call, and refuses repeated and contradictory keys. The script
+  output now lists the self-report notes the findings cite and the other addresses of the same finding.
+- **`/sattva:check` — after the edits (keys in `docs/sattva/evolve-log.md`).** The agent recounts the I-n itself, and a
+  recount never turns FAIL into PASS: after a FAIL, or any edit other than an improvement or a dependency, check runs again
+  before Approve. A new task goes before the first task that depends on it, a known limit goes to `## Risks` (never
+  `## Debt`), edits of other sections count as changed, and a plan not yet in git gets a line instead of an empty diff.
+- **`/sattva:fix` — a rule taken from a judge finding (key in `docs/sattva/evolve-log.md`).** In verify findings mode, a
+  `wrong` line that only misses evidence is closed by creating that evidence, not by a new class test: its `Repro:` shows
+  the absence, a check script is proved red on revert, a recorded output is marked `n/a — recorded output`.
+
+### Fixed
+- **Dispatch — a command template can hold a path with spaces.** A path such as `C:\Program Files\nodejs\node.exe` was
+  split at the space, and `auto` reported `not-found`. A token in double or single quotes now stays whole; backslashes
+  are literal, `{model}` / `{phase}` / `{prompt}` are still substituted after the split (a value never adds a token),
+  and no shell is started. Quotes in an existing template are no longer passed to the CLI, and an unclosed quote
+  (also a lone apostrophe) is a config error.
+- **History across a moved task folder.** After the task folders moved from `docs/keystone/` to `docs/sattva/`, the
+  verify script read the plan's and `verify.md`'s history only under the new name: without a given base it picked the
+  move commit's parent, `--history` and the delta lost every run made before the move, and every row was judged again.
+  It now follows the rename (`git log --follow`, the file read by its name at each commit), as do the approval check of
+  `Pace: rush` and the verify round count and transcript window of the feedback signals.
+- **`/sattva:verify` — an accepted rule violation covers the file, not one line.** The judge names another line of the
+  same file from run to run (the first `it(`, the describe, the block), so an accepted place came back as a finding and
+  verify never converged. `Accepted violation by …` and an accepted `rule …` finding now cover that rule in that file at
+  any line; another rule in the file, or the rule in another file, is still a finding.
+
+## [0.10.1] — 2026-11-28
+
+### Added
+
+- **Dispatch — a second opinion from another agent CLI.** `/sattva:check`, `/sattva:review` and `/sattva:verify` can
+  also send their judge phase to Codex, Gemini, a separate Claude process on another model or any CLI given as an argv
+  template, configured per project in `.claude/sattva-dispatch.json` (no file → nothing happens). `manual` (default)
+  prints a copy-ready command; `auto` runs the CLI without a shell, with a timeout and a read-only request, and saves
+  the answer to `<plan folder>/dispatch-<phase>.md`. The answer is advisory: the built-in judge, the verdict and the
+  gates stay as they are; differences are checked against `file:line` and listed under "Second opinion". Only judge
+  phases are dispatchable. Script: `skills/verify/scripts/dispatch.mjs` (`--json` result with `noop` / `manual` /
+  `completed` / `error`); on Windows the PATH lookup honours `PATHEXT`, and `auto` refuses `.cmd`/`.bat` wrappers
+  instead of starting a shell.
+
 ## [0.10.0] — 2026-11-28
 
 ### Changed

@@ -13,6 +13,7 @@ export type Plan = {
   total: number
   blocked: number
   release: number // open `- [ ] R<n>.` steps in ## Release (run after verify)
+  steps: number // all of them, ticked too
   security: boolean // a Threats: block without a ticked /sattva:security task: verify needs its gate line
   doneMeans?: string
 }
@@ -177,9 +178,10 @@ export function parsePlan(file: string, raw: string): Plan | null {
   const lines = raw.replace(/\r/g, '').split('\n')
   const header = lines.find((l) => /^Level:/.test(l)) ?? lines.find((l) => /^Status:/.test(l)) ?? ''
   const status = header.match(/\bStatus:\s*([a-z]+)/i)?.[1]?.toLowerCase() ?? ''
-  let inTasks = false, inRelease = false, done = 0, total = 0, blocked = 0, release = 0, secDone = false
+  let inTasks = false, inRelease = false, done = 0, total = 0, blocked = 0, release = 0, steps = 0, secDone = false
   for (const l of lines) {
     if (/^## /.test(l)) { inTasks = /^## Tasks\b/.test(l); inRelease = /^## Release\b/.test(l); continue }
+    if (inRelease && /^\s*- \[[ x]\]/i.test(l)) steps++
     if (inRelease && /^\s*- \[ \]/.test(l)) release++
     if (!inTasks) continue
     if (/^\s*- \[x\]/i.test(l)) { done++; total++; if (l.includes('/sattva:security')) secDone = true }
@@ -192,7 +194,7 @@ export function parsePlan(file: string, raw: string): Plan | null {
     level: header.match(/\bLevel:\s*([SML])\b/)?.[1] ?? '?',
     mode: header.match(/\bMode:\s*([a-z]+)/i)?.[1]?.toLowerCase() ?? 'feature',
     status,
-    done, total, blocked, release,
+    done, total, blocked, release, steps,
     security: lines.some((l) => /^\s*Threats:/.test(l)) && !secDone,
     doneMeans: lines.find((l) => /^Done means:/.test(l))?.replace(/^Done means:\s*/, ''),
   }

@@ -84,7 +84,8 @@ file: the work is done only by stages.
 ## Stage prompt
 
 Call `Agent` with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "high"`, and nothing else — no
-permission setting, no spending limit. The prompt, line by line:
+permission setting, no spending limit. With the plugin option `economy` on, the Sattva mod replaces the model of this call by the stage's own
+(`implement`, `verify`, `docs` → Sonnet; the judgement stages stay Opus); the call itself is written as above. The prompt, line by line:
 
 ```text
 Sattva rush stage: <stage> · <plan path>
@@ -132,17 +133,18 @@ You are a stage of a rush chain: the driver runs the next stage, the human is no
 ## Early check
 
 Only the **implement** stage, only in rush. Points: each point of the plan's `## Commit Plan` (no Commit Plan: after
-every third task) and the last task. At a point:
+every third task) and the last task. A point with no task ticked since the last one is skipped. At a point:
 
 1. `node "<skills root>/verify/scripts/collect.mjs" <plan>` from the repo root; keep its lines from `base:` through
-   `lint:`, up to `delta:`.
+   `lint:`, up to `delta:`. `test: not run (no test config)` and the tasks or the project name a test command → run it
+   and add the line `second command: <command> → pass | fail — <its last output line>`.
 2. `Agent` with `subagent_type: "sattva:verifier"`, `run_in_background: false`; the prompt holds only those lines, the plan and intent paths, and
    the line `early: Task <a>, Task <b>, …` — the tasks ticked `[x]` since the last point. Facts only, no conclusions:
    nothing of your own reasoning, no past verdicts, no `verify.md`.
 3. `wrong` / `missing` → fix now by the class rules of `<skills root>/fix/SKILL.md` (Verify findings mode, points 3–4:
    the whole class, a test that is red on revert), then one more early check of the same ids — one per point, never a second; what it
    still finds is `left for verify`.
-4. Each finding → one line in `## Implementation notes`:
+4. Each `wrong` / `missing` / failing `rule` line (`not proven` is left for verify, no line) → one line in `## Implementation notes`:
    `- <YYYY-MM-DD> early check — Task <n> — <finding> — fixed <file:line> | left for verify`.
 
 The early check never writes verify.md and never commits it; it is not a verify run and does not count in the history

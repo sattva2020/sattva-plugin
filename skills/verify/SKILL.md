@@ -10,15 +10,14 @@ effort: high
 
 # Sattva · verify — plan and intent vs. the actual diff
 
-Judgment is delegated to the `sattva:verifier` agent, which did not write the code and sees no conversation. This
-skill runs the commands, collects the verdict, and writes the record. **Write/Edit are allowed for exactly two things:**
+Judgment is delegated to the `sattva:verifier` agent, which did not write the code and sees no conversation.
+**Write/Edit are allowed for exactly two things:**
 `<plan folder>/verify.md` and the `Status:` value in the plan header (plus `Accepted unproven by …` / `Accepted violation by …` /
 `Accepted finding by …` in verify.md, and the plan's `## Debt` lines, for `accept` and Decide at the ceiling — `references/ACCEPT.md`). Never edit code, the intent, the rest of the plan, or tests. Fixing what verify finds is `/sattva:fix` or
 `/sattva:implement`, not this skill — `Fix directly here` in Step 6 hands the turn to the fix skill's rules.
 
-**Roles.** The `sattva:verifier` agent is the judge (the strongest model); this skill is the orchestrator (a mid
-model); the fixed mechanical steps — the diff base, this task's files, build / test / lint — run as a script
-(`scripts/collect.mjs`), with no model.
+**Roles.** Judge: `sattva:verifier` (the strongest model). Orchestrator: this skill (a mid model) — runs the commands,
+collects the verdict, writes the record. The diff base, this task's files, build / test / lint: `scripts/collect.mjs`, no model.
 
 **Output rendering.** Report and summary templates in code blocks below show structure only. Render them as Markdown —
 headings, tables, **bold** labels, bullet lists — never wrapped in a code block (it shows as a monospace wall); keep paths
@@ -28,7 +27,8 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -65,31 +65,26 @@ Arguments: `$ARGUMENTS` — `<plan path> [base ref] [--full]` (`--full` only wit
 ## Step 0 — find the plan, intent, rules
 
 - `accept …` → read `${CLAUDE_SKILL_DIR}/references/ACCEPT.md` first and follow it; it finds the plan itself.
-- Active plan = the plan.md of the newest task folder under docs/sattva/ — newest by the date prefix of the folder name, ties broken by the plan.md modification time — whose Status is draft, approved or implementing. A plan elsewhere is used only when its path is given as the argument. If none: ask for the path, or stop with `no plan to verify`. Plan outside docs/sattva/ → say once: the gates never saw it.
-- A plan with `Status: draft` was never approved: stop and say so — verify measures an implementation, not a draft.
+- Active plan = the plan.md of the newest task folder under docs/sattva/ — newest by the folder date prefix, then by plan.md mtime — whose Status is draft, approved or implementing. A plan elsewhere only when its path is the argument. If none: ask for the path, or stop with `no plan to verify`. Plan outside docs/sattva/ → say once: the gates never saw it.
+- `Status: draft` → stop and say so: verify measures an implementation, not a draft.
 - Read the plan header (`Level`, `Mode`, `Status`, `Authority`, `Settings`), the intent named in `Authority:` (or
   `intent.md` next to the plan), and the project rules (those that exist): `CLAUDE.md`, `.claude/CLAUDE.md`,
   `docs/architecture.md`, `.claude/rules/**/*.md` (`paths:` rules apply only to matching files), `AGENTS.md`.
-  MUST / MUST NOT lines
-  there are project rules.
+  MUST / MUST NOT lines there are project rules.
 
 ## Step 1 — collect (one command)
 
-Run from the repository root: `node ${CLAUDE_SKILL_DIR}/scripts/collect.mjs <plan path> [base ref] [--full]` — the diff base,
+Run from the repository root, from Bash (in PowerShell `grep` is missing and the Architecture gate fails; a long run: `run_in_background`): `node ${CLAUDE_SKILL_DIR}/scripts/collect.mjs <plan path> [base ref] [--full]` — the diff base,
 this task's commits and files (uncommitted ones included), build / test / lint by `references/CHECKS.md`, then `delta:`,
 `judge:`, `rules scope:`, `release refs:`, `left the plan:`, `carried ids:`, the record-only marker, and under it `edited:` / `late watch:` / `accepted violations:` / `accepted findings:` / `late rule:` / `waiting:` / `sweep:` / `carried:` / `history:`. `verifier: not called` (failed build / test, `ceiling: …`, `nothing to judge …`) → no verifier (`references/LOOP.md`). **Installing dependencies is not allowed**; it honours `Settings:` (`tests — no` → no test run, no failure). A
 `not run` line is never a pass (a timeout: CHECKS.md, Limits); `pass (reused: …)` is a pass. `Mode: fix` plans: note whether existing test files were
 edited (a violation of the fix contract). A check the plan names (a task's `check:`, a read-only `curl` GET against a
-local/staging URL in the plan) may run as a second command.
+local/staging URL in the plan) may run as a second command: one line `second: <cmd> → pass | fail` in `## Checks`; `fail` is a test failure, the verifier is not called (`references/LOOP.md`).
 Two gates join the same lines:
-- **Architecture gate.** The script runs each `MUST NOT:` `check: <grep>` of `docs/architecture.md` on the changed
-  files and prints `Architecture gate: pass | fail — <rule, file:line> | n/a`; `check: review` lines go to the verifier.
-- **Security gate.** On L whose plan has the `Threats:` block or a `/sattva:security` task (security/auth/payments/PII),
-  `/sattva:security` must have been run for this diff: take its `Security gate: pass | warn | fail` line from that
-  run in this session, or run it now with the Skill tool (`/sattva:security <plan path>`) and read the line from its answer. `fail` without a matching entry in `docs/sattva/security-ignores.md` → verdict FAIL; none run →
-  `not proven`. The same applies when the plan has no `Threats:` block but the diff itself changes RLS policies,
-  grants or roles, auth or session code, or permission checks: that is a security change, so no audit run →
-  `Security gate: not proven — <files>`, never `n/a`. Not a security change → `n/a`. Strictness: **L is strict by default** (`--strict` for M) — then a
+- **Architecture gate** — `docs/architecture.md` exists → read `${CLAUDE_SKILL_DIR}/references/GATES.md`.
+- **Security gate** — the plan has `Threats:` or a `/sattva:security` task, or the diff touches rights, roles, login, sessions or access checks → read `${CLAUDE_SKILL_DIR}/references/GATES.md`, together with the `security:` line under the record-only marker.
+
+Strictness: **L is strict by default** (`--strict` for M) — then a
 lint warning, an unfinished-work marker (TODO / FIXME / HACK) or an undocumented env variable in the changed files is
 `wrong`, and a `not run` check is `not proven`; in normal mode they are reported as open work only.
 
@@ -108,43 +103,15 @@ the intent; `partially`/`not met` without a confirmed `Goal check:` in the inten
 **Cost.** Take the `Sattva cost meter` line from this prompt's context: `cost: verify+fix $<verify + fix>` (a part
 missing counts as 0.00); no line or `not measured yet` → `cost: verify+fix n/a`. It is the cost before this run.
 **Write `verify.md` once**, in the Step 5 layout: the Step-1 lines (one per line) and `cost:` as `## Checks`, the `carried:` lines as
-they are as `## Carried`, the verifier's output exactly as it came as `## Report` — never retyped or summarised. Then **cross-check every `ok` and `wrong` line** against the cited
-`file:line` (open it and confirm it says what the line claims); on a mismatch, fix that line in `verify.md` with Edit
-and mark it `(corrected by verify)`. Every `wrong` line
+they are as `## Carried`, the single line `<!--answer:report-->` as `## Report`, then `node ${CLAUDE_SKILL_DIR}/scripts/answer.mjs fill <plan folder>/verify.md report=<the verifier's agent id>` (no id → `report=type:sattva:verifier`) copies its last answer from the journal (never retyped; no journal → keep the marker, retype the answer and write `report source: retyped` into `## Checks`). Cross-check: `node ${CLAUDE_SKILL_DIR}/scripts/answer.mjs refs <plan folder>/verify.md`, then `JUDGE.md` § Cross-check. Every `wrong` line
 must carry `Repro: <input / command where the failure shows>`; the verifier also returns an `Unconfirmed — <what could
 not be confirmed> — looked in <where>` section. **Do not print the line-by-line report in the chat**: it lives in
-`verify.md`, and the chat gets only the Final report below. Count again from `## Report` plus `## Carried` (carried rows are `ok`): `ok + missing + wrong + not proven + BLOCKED + pending = n`.
+`verify.md`; the chat gets only the Final report. Count again from `## Report` plus `## Carried` (`## Carried` rows count as `ok` — `ok`, `advisory`, `accepted` alike; a carried `BLOCKED` row counts as `BLOCKED`): `ok + missing + wrong + not proven + BLOCKED + pending = n`.
 If the numbers do not add up, fix the count, not the lines, and say so.
 
-Rules you enforce when reading the output (the verifier knows them, you check them):
-- `## Release` steps (`R<n>`) are not tasks: they run after the verdict, so they are never `missing`, `BLOCKED` or
-  open work, and they never block PASS. A `pending R<n>` row (`release refs … open`) is planned proof, not open work.
-- `[x]`, "done", "pass" is not evidence. A grep or a code read is presence, not behaviour → `not proven`.
-- A row whose evidence starts with `BLOCKED:` is open work, never `ok`.
-- Merged-in files, formatting noise and task-folder files are never `unrequested`.
-- A green test run proves nothing about a test the diff loosened: each `Weakened test` line without a task / row that
-  asks for it keeps the verdict at PASS-UNPROVEN until the human accepts it. A `Decision:` line (the change contradicts
-  an accepted decision of an earlier intent or note that this plan does not supersede) is a FAIL.
+Before calling the verifier read `${CLAUDE_SKILL_DIR}/references/JUDGE.md` (what it must not be talked into, the rules you enforce on its output, implementation notes, the cross-check of its lines).
 
-## Step 3b — what the verifier must not be talked into
-
-- Do not pass your own conclusions ("it works", "tests pass") into the prompt — only command output and paths.
-- Do not shorten the plan or hide rows: every task, Reconciliation row and `I-n` has a line in `## Report` (judged)
-  or in `## Carried`; none drops out of both (ids in `left the plan:` excepted).
-- Do not re-run the verifier hoping for a milder verdict: `delta: since <sha7> — 0 files changed`, run <sha7> FAIL
-  → do not call it; Next `/sattva:fix verify` (`references/LOOP.md`).
-- A Rules gate `fail` with a single `rule` line while the project has more MUST / MUST NOT lines is incomplete: the
-  verifier must give one line per rule. Send it back once with the missing rules named.
-- A missing or unreadable intent: say so, verify against the plan alone, and report the outcome / constraint counts
-  as `n/a`. An intent whose status is not `accepted` is reported, not silently trusted.
-- A plan with no `Settings:` line (older plan format): treat as `Settings: ok`, and say `Settings line absent`.
-
-## Step 3c — implementation notes
-
-Every drift edit of the plan after approval (`git log -p <approval commit>..HEAD -- <plan>`: a changed task text,
-snippet or value) and every decision in the diff the plan did not spell out should have a line in
-`## Implementation notes`. Report `Implementation notes: <n> lines; unexplained deviations: <k> — <list>`. An
-unexplained deviation is not a FAIL by itself; list it under `Found:` so the human can ask why.
+**Dispatch.** Verifier called → in the background `node "${CLAUDE_SKILL_DIR}/scripts/dispatch.mjs" verify --json --plan <plan> --base <ref>`, by `references/DISPATCH.md`; `noop` → nothing but its `notice`, if any. `verifier: not called` → no dispatch, no `Dispatch:` line, no `## Second opinion`.
 
 ## Step 4 — verdict
 
@@ -158,7 +125,7 @@ variables in the changed files, Rules gate `pass`. Anything short of that is `wr
 - **PASS** — no `missing`, `wrong`, `unrequested`, `not proven`; `BLOCKED` = 0; `Weakened tests: none` (or each tied to a task); `Decisions: none`; `Settings: ok`; `Rules gate` not `fail`; `Architecture gate` not `fail`; `Security gate` not an unignored `fail`. `pending R<n>` rows never block PASS.
 - **PASS-UNPROVEN** — no `missing` / `wrong` / `unrequested`, `Settings: ok`, Rules gate not `fail`, but at least one
   `not proven` or `BLOCKED` row, or a `Weakened test` line no task asks for.
-- **FAIL** — anything else: a `missing`, `wrong` or `unrequested` line, a `Decision:` line, `Settings: violated`, `Rules gate: fail` (all its `file:line` under `accepted violations:` → pass, ACCEPT.md), `Architecture gate: fail`, an unignored `Security gate: fail`.
+- **FAIL** — anything else: a `missing`, `wrong` or `unrequested` line, a `Decision:` line, `Settings: violated`, `Rules gate: fail` (its files under `accepted violations:`, any line → pass, ACCEPT.md), `Architecture gate: fail`, an unignored `Security gate: fail`.
 
 ## Step 5 — record
 
@@ -180,6 +147,8 @@ variables in the changed files, Rules gate `pass`. Anything short of that is `wr
    <verdict> — <one line: what is open>
    Late: <id> (advisory | critical), … | none
    <ok + … = n and Sattva Chain, recomputed with carried rows>
+   ## Second opinion
+   <only with differences: one `- second opinion: …` line each (DISPATCH.md)>
    ```
 2. **PASS** → set `Status: verified` in the plan header (nothing else in the plan), then commit **only** `verify.md`
    and the plan: `git add <plan folder>/verify.md <plan>` and `git commit -m "docs(verify): <slug>"`;
@@ -203,8 +172,7 @@ then call AskUserQuestion once with the options of `references/AFTER-CHOICE.md` 
 it; `ceiling: reached` → the ceiling menu of `references/LOOP.md`, else `rules menu: on this FAIL` → its rules menu.
 
 **Context drift.** If the diff makes `docs/architecture.md`, `CLAUDE.md` or `.claude/rules` clearly stale, add a
-second question to the same AskUserQuestion call as `references/AFTER-CHOICE.md` says; the final report carries
-`Context drift: <file — what is stale> | none` either way.
+second question to the same AskUserQuestion call as `references/AFTER-CHOICE.md` says; the Final report line stays either way.
 
 After the pick, carry the choice out as `AFTER-CHOICE.md` says.
 
@@ -226,6 +194,7 @@ Sattva Chain: outcomes <covered>/<total>, constraints <covered>/<total>; BLOCKED
 Open: <the not proven / BLOCKED / failed rows, one line each> | none
 Unconfirmed: <what could not be confirmed — looked in <where>, one line each | none>
 Context drift: <file — what is stale, owning command> | none
+Dispatch: <by DISPATCH.md; no line on noop without notice or with no verifier>
 Status: <verified | unchanged (reason)> · verify.md: <path> · commit: <sha> docs(verify): <slug>
 ```
 
@@ -235,21 +204,13 @@ Run the correctness review below **before** printing the final report.
 The `Sattva Chain` line is mandatory, recomputed with carried rows, even when everything passes. `rework signals`: the intent
 changed after the plan's first commit → name it; intent and plan first committed together → `not measurable`.
 
-**Correctness review — only when the plan had no sweep** (M, a plan before the sweep, `Sweep: not run`): run the built-in
-`/code-review`; on L also recommend `/sattva:review` (its validator always runs) before `git push`. After a sweep
-neither runs (a manual `/sattva:review` / `/sattva:security` stays possible — one line). Security gate `warn` or
-`Needs verification` items → recommend `/sattva:pentest <your staging or local URL>`.
+Before printing it, read the section “Before the menu” of `${CLAUDE_SKILL_DIR}/references/AFTER-CHOICE.md` and follow it.
 
-**Roadmap and lessons (one line each, in `Found:` / `Blocked on me:`).** If the intent has `Roadmap: M-<n>` and the verdict is
-PASS (or `accept` was just recorded), offer: `Milestone M-<n> done? Tick it with /sattva:roadmap` — verify never edits
-`docs/roadmap.md`. After a `Mode: fix` plan, or a FAIL that was later fixed, recommend `/sattva:evolve` to turn the lesson
-into a project rule.
-
-End the report with a fixed three-heading summary, short, after the Final report (the line-by-line report stays in `verify.md`, not in the chat). It is
+End the report with a fixed three-heading summary, short, after the Final report. It is
 followed only by the `Next:` line: PASS with open `## Release` steps → `Next: /sattva:implement <plan path>` (release
 mode; on L without a sweep `/sattva:review` first); PASS without them → `Next: push and open the PR` (same); PASS-UNPROVEN → the option chosen in Step 6 (a
 `Prove now` check before `/sattva:verify accept <plan path>`); FAIL and PASS → the option chosen in Step 6 (FAIL default
-`/sattva:fix verify`, all findings in one pass); after a fix plan or a fixed FAIL, `/sattva:evolve` may follow later.
+`/sattva:fix verify`).
 
 ```text
 Blocked on me: <what needs a human decision, incl. recommended next step | none>

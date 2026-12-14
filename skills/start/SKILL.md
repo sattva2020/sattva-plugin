@@ -18,7 +18,8 @@ and commands in `inline code`.
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -86,11 +87,21 @@ the user picked the risky option (lesson: a domain was submitted to a payment pr
 | Effort | low | plan, fix: high · implement: low–medium | grill, intent, plan, check, verify: high · implement: low–medium · fix: high |
 | Review | the check's output | `/sattva:verify` | `/sattva:check` before approve + `/sattva:verify` |
 
-Roles, not model names: in Claude Code judge = Opus, orchestrator = Sonnet, cheapest = Haiku; the `model:` frontmatter
-carries these aliases.
+Roles, not model names: in Claude Code judge = Opus, orchestrator = Sonnet, cheapest = Haiku. A skill's `model` applies
+only when a person runs the skill with `/name`, and only for that turn. When Claude runs the skill itself, the session
+keeps its model. Set a subagent's model in the call or in its agent file.
 
 `effort` in a skill's frontmatter applies only for the turn the skill is invoked; for multi-turn plan/grill/check
 sessions set `/effort high` for the session.
+
+**Economy mode.** With the plugin option `economy` on, the Sattva mod sets the model itself: each stage runs on the model
+of the table above (a stage's `model:` in its SKILL.md is the source), the level only goes up (Sonnet → Opus) and never
+down, a subagent gets its model from its agent file or from the stage it runs, and a model you pick by hand during the session is not
+touched (a pick made before the session's first message, or right after /clear, looks like the starting model, so the stage model applies). `/sattva-economy off` turns it off for the session; the band shows `economy · <model>`. With the option off
+nothing here changes. With it on, a `start_session` child for `/sattva:implement` or `/sattva:fix verify` gets
+`model: sonnet` (the mod adds it when the call has none); an Opus-stage child gets no `model` and its own mod raises it.
+A merge conflict and the release decision go to a subagent: `subagent_type: "general-purpose"`, `model: "opus"`.
+Re-runs of verify are not this mode's: they stay as verify decides them.
 
 Exceeding the exploration budget is allowed only after saying why in one line. Re-size up (S→M, M→L) as soon as a sign
 from the higher row appears — say so; never re-size down silently.

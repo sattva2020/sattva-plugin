@@ -47,19 +47,22 @@ caller/import checks even when content is mostly unchanged.
 
 ## Step 2: Explore Key Changed Files
 
-**Use the Agent tool with `subagent_type: "Explore"` to understand the changed files in parallel.** This keeps the main
+**Use the Agent tool with `subagent_type: "Explore"`, `model: "haiku"` to collect facts about the changed files in
+parallel.** The agents report facts only; risks and side effects are your conclusions. This keeps the main
 context clean and speeds up analysis on large diffs. Pick the most important files (business logic; skip lock files,
-generated files, build artifacts, vendored code, formatting-only changes). Launch 1–2 Explore agents at once:
+generated files, build artifacts, vendored code, formatting-only changes). Launch 1–2 Explore agents on haiku at once:
 
-- Agent 1 — core changes: "Read and summarize the key changed files: [list]. Focus on: what logic changed, what inputs/outputs
-  changed, what side effects are possible. Thoroughness: medium. Be concise."
-- Agent 2 — integration points (if needed): "Find all callers and consumers of [changed modules/functions]. Identify what
-  adjacent functionality might be affected. Thoroughness: quick."
+- Agent 1 — core changes: "Read the key changed files: [list]. Report facts only, each with `file:line`: changed functions
+  and conditions, changed inputs and outputs, and the writes, network calls and events in the changed code. No risks, no
+  conclusions. Thoroughness: medium. Be concise."
+- Agent 2 — integration points (if needed): "Find all callers and consumers of [changed modules/functions]. Report
+  each as `file:line` with the calling line. Facts only, no conclusions. Thoroughness: quick."
 
 **Fallback:** if the Agent tool is unavailable, read the key files directly with Read/Grep. Without a reliable file list,
 skip exploration and summarize risks from the supplied evidence.
 
-Synthesize: what business logic actually changed; what dependent code could be affected; what integration points are at risk;
+You, not the agents, draw the conclusions: what business logic actually changed; what side effects are possible; what
+dependent code could be affected; what integration points are at risk;
 which findings are confirmed by code/diff evidence and which are assumptions.
 
 ## Step 3: Risk Analysis

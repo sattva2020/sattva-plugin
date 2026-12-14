@@ -1,7 +1,7 @@
 ---
 name: review
-description: "Sattva: read-only code review of staged changes, a pull request (gh pr diff) or everything since a git ref — correctness, security, performance, project rules and architecture. Every finding carries severity, file:line, a Repro and a fix; an independent validator in a clean context ALWAYS re-checks them (keep / modify / drop, severity changes), unproven ones go to Unconfirmed. `rules [ref]` checks only the project's MUST / MUST NOT rules over the diff, without a plan (S changes), one line per rule with every violating file:line, plus suggested rule updates for /sattva:evolve. Use for 'review code', 'check my code', 'review PR', 'is this code okay', 'check the rules', and on L changes after /sattva:verify."
-argument-hint: "[PR number | PR url | branch/commit/tag | rules [ref] | empty = staged]"
+description: "Sattva: read-only code review of staged changes, a pull request (gh pr diff) or everything since a git ref — correctness, security, performance, project rules and architecture. Every finding carries severity, file:line, a Repro and a fix; an independent validator in a clean context ALWAYS re-checks them (keep / modify / drop, severity changes), unproven ones go to Unconfirmed. `rules [ref]` checks only the project's MUST / MUST NOT rules over the diff, without a plan (S changes), one line per rule with every violating file:line, plus suggested rule updates for /sattva:evolve. `--coupling` adds an opt-in module-coupling lens (boundaries and dependency direction, each claim with file:line). Use for 'review code', 'check my code', 'review PR', 'is this code okay', 'check the rules', and on L changes after /sattva:verify."
+argument-hint: "[PR number | PR url | branch/commit/tag | rules [ref] | empty = staged] [--coupling]"
 allowed-tools: Read Glob Grep Agent AskUserQuestion Bash(git *) Bash(gh *) Bash(node *feedback.mjs*)
 model: opus
 effort: high
@@ -11,8 +11,10 @@ disable-model-invocation: true
 
 # Review — code review with an independent validator
 
-Review the change for correctness, security, performance and project rules. **Read-only**: it writes no file, edits no
-code and changes no context file. Findings that survive an independent re-check are what the user sees.
+Review the change for correctness, security, performance and project rules. **Read-only**: it changes nothing in the
+repository — no file, no code, no context file; only dispatch, when it is on, writes its prompt (`prompt_file`, manual
+mode) or answer (`output_file`, `auto`) to Claude's settings folder. The external CLI is requested to only read, but that
+is not guaranteed. Findings that survive an independent re-check are what the user sees.
 
 **Output rendering.** Report and summary templates in code blocks below show structure only. Render them as Markdown —
 headings, tables, **bold** labels, bullet lists — never wrapped in a code block (it shows as a monospace wall); keep paths
@@ -22,7 +24,8 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -59,6 +62,9 @@ approved or implementing), read it and its intent — the review is also judged 
 ## Step 1 — Get the diff
 
 Take the diff from one of three inputs. Remember the exact diff text — the validator gets it verbatim.
+**`--coupling` first.** A standalone `--coupling` token anywhere in the argument switches the coupling lens on; remove
+every such token before routing (repeats change nothing), then route the rest as below. A substring inside a URL or
+ref is not the flag. The lens is never turned on automatically — only by this token.
 The first word `rules` switches to the **rules check** instead (Step R); the rest of the argument is its ref.
 
 - **Empty → staged.** `git diff --cached`; if nothing is staged, `git diff` (say so in the report).
@@ -94,7 +100,8 @@ On an L plan, `/sattva:verify` runs this review once, as a finder agent, beside 
 `git diff <base>` (committed + uncommitted) — with `-- <files>` only over those files. Return only the
 `### Item N (section: critical|suggestion)` blocks of Step 4 (behavioural impact, `file:line`, Repro, fix, severity,
 the confidence marker) and the Context gates lines. Do not run the validator (verify runs Step 4 from its main context),
-write no Step 5 report, show no menu and no `Next:`, start no agents, write no files. The verifier's output is never
+write no Step 5 report, show no menu and no `Next:`, start no agents, write no files. No --coupling: the sweep never
+applies the coupling lens. The verifier's output is never
 passed to you, and yours never reaches it. The rest of this skill is unchanged.
 
 ## Step R — Rules check without a plan (`/sattva:review rules [ref]`)
@@ -116,6 +123,9 @@ For an S change, which has no plan and so no verify: only the project rules, not
    rule states, a rule the change contradicts on purpose, a rule too vague to check. One line each:
    `<add | clarify | drop> — <rule text or source:line> — why: <file:line>`. They are proposals for
    `/sattva:evolve`; this skill never edits a rule file.
+
+With `--coupling` in the argument, print one line `WARN [coupling]: --coupling ignored in rules mode` at the top of the
+report and go on without the lens.
 
 Report (no validator — every line already carries its `file:line`):
 
@@ -151,6 +161,8 @@ commit (PR source, step 2). Checklist:
   A performance finding can be handed to `/sattva:optimize perf <the spot>` to measure and fix it.
 - **Project rules and best practice** — MUST/MUST NOT from Step 0, duplication, dead code, naming, magic values.
 - **Tests** — new behaviour without a check, edge cases untested.
+- **Coupling (only with `--coupling`)** — read `${CLAUDE_SKILL_DIR}/references/COUPLING.md` completely and apply it to
+  the boundaries the diff touches: producer → shared knowledge → consumer, each with `file:line`.
 
 **Context gates (read-only).** Compare the change with `docs/architecture.md` (module boundaries, allowed dependency
 directions) and the rule files: an explicit violation is `ERROR` (blocking), a soft inconsistency or a missing optional
@@ -171,6 +183,9 @@ Severity — read `${CLAUDE_SKILL_DIR}/references/SEVERITY.md` when unsure. **cr
 security regression, broken correctness on a path real users hit, downstream break). **suggestion** = non-blocking
 (clarity, micro-performance, missing log, future refactor, a test gap that hides no active bug).
 
+With `--coupling`, a coupling finding starts with `[coupling]` and maps its fields as `references/COUPLING.md` says; it
+goes into Critical or Suggestions like any other finding — no section of its own.
+
 **Confidence marker.** Severity and confidence are separate. Severity picks the section by the impact of the behaviour
 *assuming the finding is true* — an unsure potential blocker still goes to Critical. A finding you are not sure about —
 you suspect it but cannot fully walk the trigger — ends with exactly one marker, `(confidence: low)` or
@@ -190,7 +205,8 @@ Launch a **fresh** agent: `subagent_type: "sattva:review-validator"`. The prompt
 `${CLAUDE_SKILL_DIR}/references/VALIDATOR.md` ("read it completely and follow it exactly"), the severity rules path
 `${CLAUDE_SKILL_DIR}/references/SEVERITY.md`, the project-rule files, the reviewed diff verbatim, the items — **not** your
 reasoning. In PR mode add the pinned `headRefOid` and, verbatim, the excerpts from that commit the findings rely on (the
-validator cannot run `git show`). Read `${CLAUDE_SKILL_DIR}/references/CHECK-MODE.md` for how to parse the answer and what to do on failure.
+validator cannot run `git show`). With `--coupling`, add the path `${CLAUDE_SKILL_DIR}/references/COUPLING.md` to the
+validator prompt, so `[coupling]` items are judged by the same lens. Read `${CLAUDE_SKILL_DIR}/references/CHECK-MODE.md` for how to parse the answer and what to do on failure.
 In short: `keep` unchanged · `modify` → replace the text, adjusted += 1 · `drop` → remove, hidden += 1 · `Severity:` may
 move an item to the other section (suffix ` [validated: promoted from Suggestions]` / `[validated: demoted from Critical]`,
 reclassified += 1) or to `unconfirmed` (the concern may be real but no trigger could be shown). A confidence marker
@@ -202,6 +218,19 @@ malformed, kept as-is`; the whole call failed → every item kept, no counters, 
 An item that still carries its confidence marker after this step was never judged: it stays with its marker, and the
 Gate reports the failure itself (CHECK-MODE.md, "Gate after validation") instead of guessing whether it is real.
 
+**Second opinion (dispatch).** Not in the verify sweep (verify dispatches for itself). As one Bash command of its own,
+in the background: `node "${CLAUDE_SKILL_DIR}/../verify/scripts/dispatch.mjs" review --json …` with the exact target
+this review read:
+- staged → `review --json --diff staged [--plan <plan path>]`;
+- nothing is staged, so the review read `git diff` → `review --json --diff unstaged [--plan <plan path>]`;
+- a ref → `review --json --base <ref> [--plan <plan path>]`, the ref of the reviewed `<ref>...HEAD` (`last 20` → `HEAD~20`);
+- a PR → `review --json --base <baseRefOid> --head <headRefOid>`, the pinned full ids, never with a plan.
+
+Follow `${CLAUDE_SKILL_DIR}/../verify/references/DISPATCH.md` (no result, a refused call → one line, no retry, go on).
+`noop` → nothing but its `notice`, if any. A PR whose commits are not in the local git → `Dispatch: skipped — pr-not-local`
+(nothing is fetched). Its findings are never validated items and never move the Gate: confirmed ones go under
+`### Second opinion` for the human.
+
 ## Step 5 — Report
 
 ```text
@@ -212,6 +241,7 @@ Sources: <PR mode only: head <headRefOid> · base <baseRefOid> · context read f
 unavailable: <files | none> · freshness: <unchanged | moved <old7>→<new7> | unknown>>     ← omit in other modes
 Gate: pass | warn | fail        ← fail if any Critical remains, a context gate is ERROR or a marked item is left unvalidated; warn if only Suggestions/WARN
 Validated: <hidden> hidden · <adjusted> adjusted · <reclassified> reclassified     ← or the WARN line
+Coupling: <n> findings | no violations at the touched boundaries     ← only with --coupling
 
 ### Context gates
 <Architecture / Rules — WARN or ERROR with the cited line, or "none">
@@ -225,12 +255,18 @@ Validated: <hidden> hidden · <adjusted> adjusted · <reclassified> reclassified
 ### Open questions
 <open questions to the author>
 ### Positive notes
+### Second opinion
+<only with dispatch on: differences from the second opinion, each `confirmed` / `not confirmed`, or "<agent> agrees" — not counted in Gate>
 
+Dispatch: <manual — <agent> | <agent>: agrees | <agent>: <n> differences | skipped — <reason> | error — <reason>>  ← DISPATCH.md; noop → none, or `Dispatch: <notice>`
 Blocked on me: <ERROR gates, decisions only the user can take | none>
-Changed: none (read-only)
+Changed: none (read-only) | <prompt_file> (manual) or <output_file> (auto) — dispatch's file in Claude's settings folder
 Found: <n critical, m suggestions, k unconfirmed>
 Next: fail → fix the critical items (`/sattva:fix` or by hand) and re-run; warn/pass → commit.
 ```
+
+With `--coupling`, `<n>` = `[coupling]` items left in Critical + Suggestions after Step 4; items moved to Unconfirmed
+are not counted; 0 → `no violations at the touched boundaries`.
 
 ## Style
 

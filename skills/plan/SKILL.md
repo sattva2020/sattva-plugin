@@ -1,7 +1,7 @@
 ---
 name: plan
 description: "Sattva: plan an M or L change into docs/sattva/[date]-[slug]/plan.md — reconnaissance, Requirements Reconciliation Gate against intent.md (I-n) and project rules, Rules check, Risks, tasks with files and checks, a pre-approval interrogation round, and on L an independent /sattva:check. Settings are inferred from the repo, never asked. Explicit /sattva:plan only."
-argument-hint: "<path to intent.md or its folder | task text> [S | M | L] [--rush]"
+argument-hint: "<path to intent.md or its folder | task text> [S | M | L] [--rush] [--coupling]"
 allowed-tools: Read Write Edit Glob Grep Bash(git *) AskUserQuestion Task Skill Agent Bash(node *rush.mjs*) Bash(node *feedback.mjs*)
 model: opus
 effort: high
@@ -24,7 +24,8 @@ and commands in `inline code`. The closing `Blocked on me:` / `Changed:` / `Foun
 command on its own, on the following line(s), inside a fenced code block **with no language tag** — the app shows a
 copy button on a code block. Never tag it ```bash: a `/sattva:*` command is not a shell command, and the bash tag
 adds a Run button that would fail. When nothing runs now, write `Next: nothing now — waiting for <event>` and put the
-later command in that fenced block. Never end on a caveat or an open-ended question. A path in that command must open
+later command in that fenced block; the sentence before it says whether the user has to do anything until then.
+Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
 
@@ -76,7 +77,9 @@ under docs/sattva/ — also when its intent or an older plan lies elsewhere: the
 
 **Existing plan (one plan per task).** If the argument is a path to an existing `plan.md` (or its folder) with
 `Status: draft`, do not create a folder or rewrite the plan: go straight to § Before approval → § On Approve (used by
-`/sattva:fix` M, `/sattva:implement` draft-stop, `/sattva:check`, and a plan with open questions). If a plan for
+`/sattva:fix` M, `/sattva:implement` draft-stop, `/sattva:check`, and a plan with open questions). With
+`--coupling`, apply the Coupling paragraph of Step 3 to the existing plan before § Before approval, editing only its
+`## Risks` and task text. If a plan for
 this intent/task already exists (in the task folder), refine it
 instead of creating a second one.
 
@@ -85,7 +88,7 @@ instead of creating a second one.
 source for the gate, the chat is not. If the argument is plain task
 text, it is the request (M); an intent file that sits next to it is then not assumed.
 
-**Original Request.** The text the user gave, after the level token and `--rush` are removed and only outer whitespace is trimmed.
+**Original Request.** The text the user gave, after the level token and `--rush` are removed (and every standalone `--coupling` token) and only outer whitespace is trimmed.
 Preserve internal whitespace, line breaks, wording, casing and punctuation exactly. It goes into the plan under
 `## Original Request`; do not rewrite, summarize, translate or normalize it. In intent mode the request is the user's
 words that came with the path; if there were none, the intent's Problem line is cited instead and the section says so.
@@ -126,8 +129,8 @@ decision you need are user-owned decisions → § Clarifications.
 
 From the request extract the core functionality, key domain terms and type (feature, enhancement, fix, refactor).
 
-**Use the `Task` tool with `subagent_type: Explore` to understand the relevant parts of the codebase.** It runs as a
-subagent and keeps the main context clean. Launch 1-2 Explore agents in parallel:
+**Use the `Task` tool with `subagent_type: Explore`, `model: haiku` to understand the relevant parts of the codebase.**
+It runs as a subagent and keeps the main context clean. Launch 1-2 Explore agents in parallel:
 
 ```
 Task(subagent_type: Explore, model: haiku, prompt:
@@ -220,6 +223,10 @@ the agents on areas that need deeper understanding. After they return, synthesiz
 patterns to follow, dependencies between components, potential risks or edge cases. If `Task` is unavailable, use
 Glob/Grep/Read directly.
 
+**Coupling (only with `--coupling`; never turned on automatically).** Read
+`${CLAUDE_SKILL_DIR}/../review/references/COUPLING.md` completely and apply it to the boundaries the plan touches;
+conclusions go into `## Risks` and the task text as its `## In a plan` section says — no new section, no Settings key.
+
 ## Step 4: Write the plan
 
 Create the task folder and write `plan.md` in the shape of `references/PLAN-FORMAT.md`, in this order: header
@@ -270,11 +277,15 @@ block, no task.
    reject, and why?** Apply the **readiness bar**: an engineer who never saw this conversation can implement from the
    plan alone — every task names files, nothing says "as discussed", every reconciliation row has evidence.
 2. **L only — independent check.** Invoke the Skill tool with `sattva:check` and the arguments
-   `<intent path> <plan path>`. It orchestrates fresh-context Opus agents from the main context. Fix every `missing`,
-   `unrequested` and rule violation it reports and run it again; keep its final `Coverage: … verdict` line. Never
-   self-check in this context instead.
+   `<intent path> <plan path>`. It orchestrates fresh-context Opus agents from the main context. Its questions, the plan
+   edits and any repeat run are its own (`check § Step 5`): do not fix its findings here and do not run it again for
+   them. A `Coverage:` line that already allows Approve (`check § After the report`), with the intent unchanged and no
+   edit found by the snapshot comparison there that needs a run, → do not call check again. Keep its final
+   `Coverage: … verdict` line. Never self-check in this context instead.
 3. Show the user the three answers (2-5 lines) and, on L, the coverage line, plus the `Settings:` line (they may change
-   it). Then AskUserQuestion: "Approve plan" / "Adjust". On "Adjust", revise and repeat.
+   it). On M, and on L when the condition of `check § After the report` holds, AskUserQuestion: "Approve plan" /
+   "Adjust"; on L without it there is no such question and `Next:` is `/sattva:check`. On "Adjust", revise and repeat; on L an edit that needs a run
+   (`check § Step 5 — When a new run is needed`) calls check once, after each "Adjust", before the repeat asks again.
 
 ## On Approve
 

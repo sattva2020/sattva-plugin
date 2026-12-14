@@ -5,6 +5,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { coldText, handoffPrompt, kTokens, levelFor, thresholdsFor } from './handoff.ts'
 import { strings, type Lang } from './i18n.ts'
 import { openPane } from './panel.tsx' // a cycle (panel.tsx imports chip, langOf, pick): both sides use it only at run time
+import { afterClear } from './sattva.ts' // a cycle too
 
 const IDLE = { level: 0, tokens: 0, window: 0, shown: 0, pending: null, cold: null }
 const BUSY = new Set(['pending', 'running', 'waiting'])
@@ -19,13 +20,13 @@ export const barText = (f: number, cells: number) => {
   const n = Math.round(Math.max(0, Math.min(1, f)) * cells)
   return '█'.repeat(n) + '░'.repeat(cells - n)
 }
-const HEX: Record<Tone, string> = { success: '#2da44e', suggestion: '#3b82f6', warning: '#d97706', error: '#dc2626' }
+export const HEX: Record<Tone, string> = { success: '#2da44e', suggestion: '#3b82f6', warning: '#d97706', error: '#dc2626' }
 export const barSvg = (f: number, tone: Tone, w: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="8" viewBox="0 0 ${w} 8">` +
   `<rect width="${w}" height="8" rx="4" fill="#8888884d"/>` +
   `<rect width="${Math.round(Math.max(0, Math.min(1, f)) * w)}" height="8" rx="4" fill="${HEX[tone]}"/></svg>`
 
-// the language sattva.ts settled on at session.start; English until then
+// the language sattva.ts settled on at session.start, and again after /clear; English until then
 export async function langOf($: EngineInterface): Promise<Lang> {
   return (await $.state.get({ plugin: 'sattva', key: 'lang' }).catch(() => ({ value: undefined }))).value ?? 'en'
 }
@@ -88,14 +89,16 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'sattva-handoff' }, async ($) => ({ text: await startHandoff($) }))
 
-  // after the handoff's /clear: the plan's next command waits in the box, the buttons are back
+  // after any /clear: what it wiped for good is back; after the handoff's: the plan's next command waits in the box, the buttons are back
   on('classic.SessionStart', async ($, e, next) => {
     if (e.source === 'clear') {
+      await afterClear($)
       const cmd = (await $.store.get('handoff:next').catch(() => undefined)) as string | undefined
       if (cmd) {
         await $.store.delete('handoff:next').catch(() => undefined)
         await $.state.set({ plugin: 'sattva', key: 'handoff' }, IDLE).catch(() => undefined)
         await $.state.set({ plugin: 'sattva', key: 'buttons' }, [cmd, '/sattva-status']).catch(() => undefined)
+        await $.state.set({ plugin: 'sattva', key: 'unbound' }, '').catch(() => undefined) // one offer at a time
         $.clock.after(0, async () => {
           const filled = await $.prompt.fill({ text: cmd, mode: 'append' }).catch(() => ({ isFilled: false }))
           if (!filled.isFilled) $.ui.toast(`Sattva: ${cmd}`)

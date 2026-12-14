@@ -8,7 +8,7 @@ const STEPS: Step[] = ['up', 'down', 'clear', 'reload']
 const walk = async (b: any, steps: Step[]) => {
   for (const s of steps) {
     if (s === 'up' || s === 'down') b.w.fail = s === 'down'
-    if (s === 'clear') b.w.sid = `${b.w.sid}+`
+    if (s === 'clear') await b.clear()
     if (s === 'reload') {
       b.restart()
       await b.start() // session.start runs on a reload, not at /clear
@@ -36,21 +36,21 @@ test('closed: no order of app answers, /clear and reloads opens the panel again'
   expect(bad).toEqual([])
 })
 
-test('the command: no order leaves a mark in the store once the app answers, and the panel may open by itself', async () => {
+// one test per half: together they run past the kit's 5 s
+for (const silent of [false, true]) test(`the command: no order leaves a mark in the store once the app answers (${silent ? 'silent' : 'answering'} at the start), and the panel may open by itself`, async () => {
   const bad: string[] = []
-  for (const silent of [false, true])
-    for (const between of [[], ['clear'], ['reload'], ['down'], ['down', 'reload']] as Step[][])
-      for (const after of orders) {
-        const store: Record<string, unknown> = {}
-        const b = bench(store, { fail: silent })
-        await b.start()
-        await b.close('person')
-        await walk(b, between)
-        await b.command()
-        b.w.open = false // the window went; nobody closed the panel
-        await walk(b, [...after, 'up'])
-        if (Object.keys(store).length || !b.w.open) bad.push([silent, between, after, Object.keys(store), b.w.open].join(' | '))
-      }
+  for (const between of [[], ['clear'], ['reload'], ['down'], ['down', 'reload']] as Step[][])
+    for (const after of orders) {
+      const store: Record<string, unknown> = {}
+      const b = bench(store, { fail: silent })
+      await b.start()
+      await b.close('person')
+      await walk(b, between)
+      await b.command()
+      b.w.open = false // the window went; nobody closed the panel
+      await walk(b, [...after, 'up'])
+      if (Object.keys(store).length || !b.w.open) bad.push([silent, between, after, Object.keys(store), b.w.open].join(' | '))
+    }
   expect(bad).toEqual([])
 })
 
