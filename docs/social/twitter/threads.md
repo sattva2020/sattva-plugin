@@ -16,7 +16,7 @@ Repo link used below: https://github.com/sattva2020/sattva-plugin
 ## Thread 1 — Intro: process sized to the change
 
 ```text
-I built Sattva (formerly Keystone), an open-source plugin for Claude Code.
+I built Sattva, an open-source plugin for Claude Code.
 
 It picks how much process a change gets based on its size. A one-line fix just gets done. A feature with open decisions goes through intent → plan → independent check → implement → verify.
 
