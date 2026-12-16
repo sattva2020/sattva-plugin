@@ -28,6 +28,13 @@
       "description": "The Sattva panel beside the chat (Desktop): what waits for you, child sessions, plan, checks, cost. Reads only; /sattva-panel opens it.",
       "default": true
     },
+    "cacheTtl": {
+      "type": "string",
+      "title": "Prompt cache lifetime",
+      "description": "How long your prompt cache lives: 1h (the default) or 5m (some API-key setups). The band offers a clean start when it has gone cold: after 55 min of quiet for 1h, after 4 min for 5m.",
+      "options": ["1h", "5m"],
+      "default": "1h"
+    },
     "economy": {
       "type": "boolean",
       "title": "Economy mode",

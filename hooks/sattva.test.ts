@@ -403,6 +403,25 @@ test('cold cache: past 55 minutes the band offers a clean start that clears with
   ctx = undefined
 })
 
+test('cold cache: with the option cacheTtl 5m the band comes after 4 minutes', { options: { cacheTtl: '5m' } }, async ($, on) => {
+  stubSession(on)
+  const clock = mock.clock(on)
+  on('prompt.submit', ($: any, e: any) => ({ drop: 'test' }))
+  ctx = 40000
+  await $.session.start({ cwd: 'E:/proj' } as any)
+  await $.prompt.submit(BIND)
+  await $.turn.complete(TURN)
+  await clock.advance(3 * MIN)
+  let ui = await $.ui.mount({ plugin: 'sattva', surface: 'terminal', ...BAND })
+  expect(await ui.find({ key: 'cold-clean' })).toBeUndefined()
+  await ui.unmount()
+  await clock.advance(MIN)
+  ui = await $.ui.mount({ plugin: 'sattva', surface: 'terminal', ...BAND })
+  expect(JSON.stringify(await ui.find({ key: 'cold' }))).toContain('Cache went cold (4 min ago)')
+  await ui.unmount()
+  ctx = undefined
+})
+
 test('cold cache: no offer on a small context or without a plan; a sent prompt takes it away', async ($, on) => {
   stubSession(on)
   const clock = mock.clock(on)

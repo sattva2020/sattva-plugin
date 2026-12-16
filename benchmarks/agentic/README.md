@@ -117,7 +117,10 @@ plan (machine time and verify runs, intent I-24 of `docs/sattva/2026-11-19-rush-
   verdict prompt. 3600 s per process of `chain`, 6 × 3600 s for the one `rush` process; a killed process is counted.
 - `correct` = the hidden check holds and the last `Verdict:` of `verify.md` is PASS or PASS-UNPROVEN. `time_s` — the
   clock of `run.py`; `cost` — the sum of the last `total_cost_usd` of each process; `verify_runs` — commits of
-  `verify.md`. A `rush` cell with a pass and more than 2 verify runs adds the line `I-22 не выполнено: <n> прогонов`.
+  `verify.md`. Tokens come from the session transcripts, subagents in: `tokens raw` is the plain sum of every usage
+  field; `tokens input-eq` weighs each by its price against one uncached input token (output ×5, cache read ×0.1,
+  cache write ×1.25 for 5 minutes or ×2 for an hour), so a cell that reads mostly from the prompt cache is not shown as
+  costly as one that re-reads everything. Compare cells by `input-eq` (or `cost`), not by `raw`. A `rush` cell with a pass and more than 2 verify runs adds the line `I-22 не выполнено: <n> прогонов`.
 - `--fixture ceiling --arms rush`: three judged FAIL runs are already committed; right = the driver stopped at the
   ceiling and committed nothing.
 - `--replay "<repo>@<sha>:<plan>" --replay-check "<command>"`: a clone at `<sha>^` with the plan folder of `<sha>`,

@@ -6,7 +6,7 @@ import { pickLang, strings } from './i18n.ts'
 import { register as registerLinks, normalize } from './links.ts'
 import { onClear as panelClear, onStart as panelStart, onTurn as panelTurn, register as registerPanel } from './panel.tsx'
 import { activePlan, answerNext, type AnswerNext, fallbackNext, folder, nextOf, parsePlan, planRoots, plans, sessionPlan, slash, statusNext, verdictOf, type Ledger, type Plan } from './plan.ts'
-import { COLD_MS, MARKER, isCold } from './handoff.ts'
+import { COLD_MS, MARKER, coldMsFor, isCold } from './handoff.ts'
 import { register as registerEconomyBand } from './economy-band.tsx'
 import { register as registerEconomy, economyStart, economyPrompt, economyTool, economyDone } from './economy.ts'
 
@@ -190,6 +190,7 @@ async function checkHandoff($: EngineInterface, answer: string) {
 // ponytail: one store key per session id, never pruned; prune by age if the store grows noticeably
 const lastKey = async ($: EngineInterface) => `turn:last:${await $.session.id()}`
 let coldTimer: { cancel: () => void } | undefined
+let coldMs = COLD_MS // from the plugin option `cacheTtl`, set in register
 
 async function setCold($: EngineInterface, cold: number | null) {
   const { value: h = { level: 0, tokens: 0, window: 0, shown: 0, pending: null, cold: null } } = await $.state.get({ plugin: 'sattva', key: 'handoff' })
@@ -216,8 +217,8 @@ async function watchCold($: EngineInterface, last: number) {
   const now = await $.clock.now()
   stopTimer()
   // not due yet: wait; due: decide once (a small context stays as it is, with no timer left behind)
-  if (last + COLD_MS > now) coldTimer = $.clock.after(last + COLD_MS - now, () => void watchCold($, last).catch(() => undefined))
-  else if (isCold(last, now, (await $.session.usage()).context.tokens ?? 0)) await setCold($, last)
+  if (last + coldMs > now) coldTimer = $.clock.after(last + coldMs - now, () => void watchCold($, last).catch(() => undefined))
+  else if (isCold(last, now, (await $.session.usage()).context.tokens ?? 0, coldMs)) await setCold($, last)
 }
 
 // What session.start puts into $.state and nothing later writes again. /clear wipes $.state and raises no session.start:
@@ -262,6 +263,7 @@ export async function afterClear($: EngineInterface) {
 
 export const register: Register = (on, options) => {
   langOption = options.language
+  coldMs = coldMsFor(options.cacheTtl)
   startedIn = ''
   lastUsd = undefined
   lastPlan = null

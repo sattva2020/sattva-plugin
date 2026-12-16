@@ -23,8 +23,9 @@ Sattva ships a small TypeScript [mod](https://code.claude.com/docs/en/plugins/mo
 - **Handoff** — when the context grows, `/sattva-handoff` or the Hand off button (at 350k / 600k / 800k tokens;
   100k / 150k / 170k for a short window) has the agent update `plan.md`; after `/clear` the next command is already
   in the prompt box. `/clear` runs only after `SATTVA HANDOFF READY` and only if the plan really changed.
-- **Back after a pause** — Claude's prompt cache lives up to an hour; after that the next answer re-reads the whole
-  conversation at full price. When the last answer is 55+ minutes old, the session works with a plan and the context
+- **Back after a pause** — Claude's prompt cache lives up to an hour (5 minutes on some API-key setups); after that the
+  next answer re-reads the whole conversation at full price. The plugin option *Prompt cache lifetime* (`cacheTtl`:
+  `1h` by default, or `5m`) says which one you have. When the last answer is 55+ minutes old (4+ minutes with `5m`), the session works with a plan and the context
   is 30k tokens or more, the band shows *Cache went cold (2 h ago): the next answer re-reads 180k from scratch* with
   two buttons. **Start clean** runs `/clear` with no model call — the history is not re-read, the plan's next command
   lands in the prompt box, and only what the plan does not hold is lost. **Save and start** is the usual handoff: one

@@ -14,13 +14,17 @@ export const levelFor = (tokens: number | undefined, t: Thresholds): number =>
 
 export const kTokens = (n: number) => (n >= 1000000 ? `${Math.round(n / 100000) / 10}M` : `${Math.round(n / 1000)}k`)
 
-// ponytail: fixed 1-hour prompt-cache TTL (5 min margin); a setting if people on the 5-minute cache ask for one
+// the prompt cache's life, from the plugin option `cacheTtl`: 1 hour (the default) or 5 minutes; the band comes a little
+// before the end (5 min of an hour, 1 min of five), so the offer is up when the cache has gone or is about to
+export type CacheTtl = '1h' | '5m'
 export const COLD_MS = 55 * 60 * 1000
+export const COLD_MS_5M = 4 * 60 * 1000
+export const coldMsFor = (ttl: unknown) => (ttl === '5m' ? COLD_MS_5M : COLD_MS)
 export const MIN_TOKENS = 30000 // below this, re-reading the history costs less than losing what the plan lacks
 
 // After a pause past the cache's life the next answer re-reads the whole context at full price.
-export const isCold = (last: number | undefined, now: number, tokens: number) =>
-  last !== undefined && now - last >= COLD_MS && tokens >= MIN_TOKENS
+export const isCold = (last: number | undefined, now: number, tokens: number, coldMs: number = COLD_MS) =>
+  last !== undefined && now - last >= coldMs && tokens >= MIN_TOKENS
 
 const ago = (ms: number, t: Strings) => {
   const m = Math.floor(ms / 60000)

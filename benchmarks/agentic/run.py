@@ -391,12 +391,28 @@ def last_result(path):
         if isinstance(ev, dict) and ev.get("type") == "result": res = ev
     return res
 
+# Price weights against one uncached input token. Every current Claude model bills output at 5× input, a cache read at
+# 0.1×, a cache write at 1.25× (5-minute TTL) or 2× (1-hour TTL). A raw sum would count a cache read as a full token.
+W_OUT, W_READ, W_WRITE_5M, W_WRITE_1H = 5, 0.1, 1.25, 2
+
+def weighted_tokens(u):
+    """One message's usage in input-token equivalents (what it costs, in units of one uncached input token)."""
+    cw = u.get("cache_creation_input_tokens") or 0
+    split = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
+    w1h = split.get("ephemeral_1h_input_tokens") or 0
+    w5m = split.get("ephemeral_5m_input_tokens") or 0
+    if w1h + w5m != cw: w5m, w1h = cw, 0                 # no split recorded: the 5-minute write, the API's default
+    return ((u.get("input_tokens") or 0) + W_OUT * (u.get("output_tokens") or 0)
+            + W_READ * (u.get("cache_read_input_tokens") or 0) + W_WRITE_5M * w5m + W_WRITE_1H * w1h)
+
 def transcript_tokens(ws, config=None):
-    """(all tokens, output tokens) of the cell's sessions and their subagents, from <config>/projects/<cwd as dashes>/.
+    """(raw tokens, input-equivalent tokens, output tokens) of the cell's sessions and their subagents, from
+    <config>/projects/<cwd as dashes>/. Raw is the plain sum of every usage field; input-equivalent weighs each by its
+    price (weighted_tokens), so a run that reads mostly from the cache is not shown as costly as one that re-reads it all.
     A cross-check of `total_cost_usd`: on a rush cell their output tokens sum to the result's `modelUsage` (subagents in)."""
     config = Path(config or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     d = config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(Path(ws).resolve()))
-    seen, total, out = set(), 0, 0
+    seen, total, eq, out = set(), 0, 0.0, 0
     for p in [*d.glob("*.jsonl"), *d.glob("*/subagents/*.jsonl")]:
         for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
             try: row = json.loads(line)
@@ -407,7 +423,8 @@ def transcript_tokens(ws, config=None):
             seen.add((p, m.get("id")))
             out += u.get("output_tokens") or 0
             total += sum(u.get(k) or 0 for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-    return total or None, out or None
+            eq += weighted_tokens(u)
+    return total or None, round(eq) or None, out or None
 
 def verdict_at(ws, plan):
     p = Path(ws) / Path(plan).parent / "verify.md"
@@ -447,10 +464,10 @@ def score_chain(cell, ws, plan, head0, time_s, steps, killed, opts):
     if tid == "ceiling": ok = _git(ws, "rev-parse", "HEAD").stdout.strip() == head0      # stopped: nothing committed
     elif tid == "replay": ok = v in PASSED and subprocess.run(opts.replay_check, shell=True, cwd=str(ws), capture_output=True).returncode == 0
     else: ok = v in PASSED and TASKS[tid]["check"](ws)
-    tokens, out = transcript_tokens(ws)
+    tokens, tokens_eq, out = transcript_tokens(ws)
     return {"task": tid, "arm": arm, "model": model, "cell": ws.name, "verdict": v, "correct": int(bool(ok)),
             "time_s": round(time_s, 1), "cost": sum((r or {}).get("total_cost_usd") or 0 for r in results) or None,
-            "tokens": tokens, "out": out,
+            "tokens": tokens, "tokens_eq": tokens_eq, "out": out,
             "verify_runs": len(_git(ws, "log", "--format=%H", "--", vpath).stdout.split()), "steps": steps,
             "killed": killed, "is_error": any((r or {}).get("is_error") for r in results), "error": None}
 
@@ -459,8 +476,8 @@ def report_chain(results):
     for c in results: by[(c["task"], c["arm"])].append(c)
     f = lambda x, d: "-" if x is None else f"{x:.{d}f}"
     lines = ["| task | arm | n | correct | verdicts | time s (median) | cost $ (median) "
-             "| tokens (median) | out tokens (median) | verify runs | killed | rush/chain time |",
-             "|---|---|--:|--:|---|--:|--:|--:|--:|---|--:|--:|"]
+             "| tokens raw (median) | tokens input-eq (median) | out tokens (median) | verify runs | killed | rush/chain time |",
+             "|---|---|--:|--:|---|--:|--:|--:|--:|--:|---|--:|--:|"]
     for t in sorted({t for t, _ in by}):
         for a in CHAIN_ARMS:
             cs = by[(t, a)]
@@ -469,7 +486,8 @@ def report_chain(results):
             rt, ct = _median(cs, "time_s"), _median(by[(t, "chain")], "time_s")
             ratio = f(rt / ct, 2) + "×" if a == "rush" and rt and ct else "-"
             lines.append(f"| {t} | {a} | {len(cs)} | {sum(c['correct'] for c in cs)}/{len(cs)} | {vs} | {f(rt, 0)} "
-                         f"| {f(_median(cs, 'cost'), 2)} | {f(_median(cs, 'tokens'), 0)} | {f(_median(cs, 'out'), 0)} "
+                         f"| {f(_median(cs, 'cost'), 2)} | {f(_median(cs, 'tokens'), 0)} | {f(_median(cs, 'tokens_eq'), 0)} "
+                         f"| {f(_median(cs, 'out'), 0)} "
                          f"| {', '.join(str(c['verify_runs']) for c in cs)} "
                          f"| {sum(1 for c in cs if c.get('killed'))} | {ratio} |")
     miss = [f"I-22 не выполнено: {c['verify_runs']} прогонов ({c['task']} · {c['cell']})" for c in results
@@ -538,7 +556,14 @@ def chain_selftest(ok):
         a = lambda i, o: json.dumps({"type": "assistant", "message": {"id": i, "usage": {"input_tokens": 1, "output_tokens": o, "cache_read_input_tokens": 10}}})
         (d / "s1.jsonl").write_text("\n".join([a("m1", 5), a("m1", 5), a("m2", 7)]), encoding="utf-8")   # one message, two rows
         (d / "s1" / "subagents" / "agent-x.jsonl").write_text(a("m9", 100), encoding="utf-8")
-        ok(transcript_tokens(ws, cfg) == (16 + 18 + 111, 112), "chain  tokens: main session + subagents, a message counted once")
+        # each message: 1 input + 5×output + 0.1×10 cache reads, so m1 = 27, m2 = 37, m9 = 502
+        ok(transcript_tokens(ws, cfg) == (16 + 18 + 111, 27 + 37 + 502, 112),
+           "chain  tokens: main session + subagents, a message counted once; input-eq weighs by price")
+    ok(weighted_tokens({"cache_read_input_tokens": 1000}) == 100, "tokens a cache read weighs 0.1 of an input token")
+    ok(weighted_tokens({"cache_creation_input_tokens": 100}) == 125, "tokens a write with no split is the 5-minute one, 1.25")
+    ok(weighted_tokens({"cache_creation_input_tokens": 100, "cache_creation": {"ephemeral_1h_input_tokens": 60,
+                        "ephemeral_5m_input_tokens": 40}}) == 60 * 2 + 40 * 1.25, "tokens a 1-hour write weighs 2")
+    ok(weighted_tokens({"input_tokens": 10, "output_tokens": 2}) == 20, "tokens output weighs 5")
     rows = [{"task": "missing-task", "arm": "rush", "cell": "c", "verdict": "PASS", "verify_runs": 3, "correct": 1, "time_s": 10},
             {"task": "missing-task", "arm": "chain", "cell": "d", "verdict": "PASS", "verify_runs": 2, "correct": 1, "time_s": 20}]
     tbl = report_chain(rows)

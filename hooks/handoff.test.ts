@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { thresholdsFor, levelFor, handoffPrompt, MARKER, kTokens, isCold, coldText, COLD_MS } from './handoff.ts'
+import { thresholdsFor, levelFor, handoffPrompt, MARKER, kTokens, isCold, coldText, COLD_MS, COLD_MS_5M, coldMsFor } from './handoff.ts'
 
 test('the cache counts as cold after 55 minutes and from 30k of context', async () => {
   const min = 60000
@@ -11,6 +11,17 @@ test('the cache counts as cold after 55 minutes and from 30k of context', async 
   expect(coldText(130 * min, 180000, 'ru')).toBe('Кэш остыл (2 ч 10 мин назад): следующий ответ перечитает 180k заново')
   expect(coldText(120 * min, 40000, 'ru')).toContain('(2 ч назад)')
   expect(coldText(56 * min, 40000, 'de')).toContain('(vor 56 min)')
+})
+
+test('the option cacheTtl: 5m counts as cold after 4 minutes, anything else keeps the hour', async () => {
+  const min = 60000
+  expect(coldMsFor('5m')).toBe(COLD_MS_5M)
+  expect(coldMsFor('1h')).toBe(COLD_MS)
+  expect(coldMsFor(undefined)).toBe(COLD_MS)
+  expect(coldMsFor('bogus')).toBe(COLD_MS)
+  expect(isCold(0, 3 * min, 100000, COLD_MS_5M)).toBe(false)
+  expect(isCold(0, 4 * min, 100000, COLD_MS_5M)).toBe(true)
+  expect(isCold(0, 4 * min, 29999, COLD_MS_5M)).toBe(false)
 })
 
 test('thresholds follow the window: 350k/600k/800k from 500k, 100k/150k/170k below', async () => {
