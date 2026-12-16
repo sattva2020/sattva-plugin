@@ -11,8 +11,6 @@
   <sub>S / M / L by the size of the change · Gates held by hooks, not prompts · Verify in a clean context · Plugin for Claude Code</sub>
 </p>
 
-<p>formerly Keystone</p>
-
 <p>
   <a href="#install">Install</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;

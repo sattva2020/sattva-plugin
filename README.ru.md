@@ -8,8 +8,6 @@
 
 **Процесс по размеру задачи. Сначала intent, план как спека, независимая проверка до кода и после.**
 
-formerly Keystone
-
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](https://code.claude.com/docs/en/plugins)
 [![Latest release](https://img.shields.io/github/v/release/sattva2020/sattva-plugin)](https://github.com/sattva2020/sattva-plugin/releases)
