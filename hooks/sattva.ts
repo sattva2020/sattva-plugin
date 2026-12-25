@@ -6,9 +6,11 @@ import { pickLang, strings } from './i18n.ts'
 import { register as registerLinks, normalize } from './links.ts'
 import { onClear as panelClear, onStart as panelStart, onTurn as panelTurn, register as registerPanel } from './panel.tsx'
 import { activePlan, answerNext, type AnswerNext, fallbackNext, folder, nextOf, parsePlan, planRoots, plans, sessionPlan, slash, statusNext, verdictOf, type Ledger, type Plan } from './plan.ts'
-import { COLD_MS, MARKER, isCold } from './handoff.ts'
+import { familyKin, familyLine, familyReset } from './family.ts'
+import { COLD_MS, MARKER, isCold, levelFor, thresholdsFor } from './handoff.ts'
 import { register as registerEconomyBand } from './economy-band.tsx'
-import { register as registerEconomy, economyStart, economyPrompt, economyTool, economyDone } from './economy.ts'
+import { register as registerEconomy, economyStart, economyPrompt, economyTool, economyDone, isOrchSignal, isOrchestratorCall } from './economy.ts'
+import { markOn, orchDue, parseOrch, promptLine, type OrchRecord } from './orch-handoff.ts'
 
 export { activePlan, parsePlan, sessionPlan, type Ledger, type Plan }
 
@@ -186,6 +188,47 @@ async function checkHandoff($: EngineInterface, answer: string) {
   }
 }
 
+// The orchestrator's handoff (orch-handoff.ts). ponytail: one store key per session id, never pruned
+const orchKey = async ($: EngineInterface) => `orch:${await $.session.id()}`
+
+async function orchRecord($: EngineInterface, key: string): Promise<OrchRecord | undefined> {
+  const kept = await $.store.get(key)
+  return kept && typeof kept === 'object' ? (kept as OrchRecord) : undefined
+}
+
+const measured = async ($: EngineInterface) => (await $.state.get({ plugin: 'sattva', key: 'handoff' })).value
+
+async function markOrch($: EngineInterface) {
+  const key = await orchKey($)
+  const rec = markOn(await orchRecord($, key), await $.clock.now())
+  await $.store.set(key, rec)
+  return rec
+}
+
+// the line a prompt of an orchestrator gets: the handoff is due, or the role is already handed over; '' for none
+async function orchLine($: EngineInterface, text: string, children: number): Promise<string> {
+  const rec = isOrchSignal(text) ? await markOrch($) : await orchRecord($, await orchKey($))
+  if (!rec?.on) return ''
+  // orchestrator mode I-25: its old switch turns these lines off too, and the CLI only reads
+  if (String(await $.env.get('SATTVA_SESSIONS')).toLowerCase() === 'off') return ''
+  if (!(await $.session.surfaces()).includes('desktop')) return ''
+  const h = await measured($)
+  const due = orchDue({ tokens: h?.tokens, window: h?.window, since: rec.since, now: await $.clock.now(), tried: rec.tried })
+  return promptLine({ handedTo: rec.handedTo, due, children, tokens: h?.tokens, guide: `${$.plugin.root}/skills/sessions/references/ORCHESTRATOR.md` })
+}
+
+// what the orchestrator's answer said about the handoff: done → remember the heir; failed → wait for the next threshold
+async function orchSaid($: EngineInterface, answer: string) {
+  const said = parseOrch(answer)
+  if (!said || 'later' in said) return
+  const key = await orchKey($)
+  const rec = await orchRecord($, key)
+  if (!rec?.on) return
+  if ('done' in said) return $.store.set(key, { ...rec, handedTo: said.done })
+  const h = await measured($)
+  await $.store.set(key, { ...rec, tried: { level: levelFor(h?.tokens, thresholdsFor(h?.window ?? 0)), at: await $.clock.now() } })
+}
+
 // Pause → cold cache: the band (next.tsx) offers a clean start once the last main-loop turn is COLD_MS old.
 // ponytail: one store key per session id, never pruned; prune by age if the store grows noticeably
 const lastKey = async ($: EngineInterface) => `turn:last:${await $.session.id()}`
@@ -252,6 +295,7 @@ async function setHint($: EngineInterface, other: Plan | null) {
 // still be the old value (both measured on 2.1.345). The plan, its buttons and the answer's Next: stay empty on purpose.
 // `early` outlives /clear: intent → /clear → plan is one task.
 export async function afterClear($: EngineInterface) {
+  familyReset() // the app is asked again who this session's orchestrator is
   lastPlan = null
   await markUsd($).catch(() => undefined)
   await setLang($)
@@ -265,6 +309,7 @@ export const register: Register = (on, options) => {
   startedIn = ''
   lastUsd = undefined
   lastPlan = null
+  familyReset()
   registerNext(on, options)
   registerLinks(on, options)
   registerEconomy(on, options)
@@ -324,6 +369,11 @@ export const register: Register = (on, options) => {
 
   // remember the stage the user asked for; hand implement/verify the measured cost so their report line is real
   on('prompt.submit', async ($, e, next) => {
+    const kin = await familyKin($).catch(() => null) // the family of this session, from the app's data
+    const fam = kin && familyLine(kin, `${$.plugin.root}/skills/sessions/references/ORCHESTRATOR.md`) // the line about the orchestrator
+    const orch = await orchLine($, e.text, kin?.children ?? 0).catch(() => '')
+    const own = [fam, orch].filter((l): l is string => !!l) // the line about the orchestrator (family.ts) stays first
+    const ctx = [...(e.context ?? []), ...own]
     await economyPrompt($, e.text)
     await publishButtons($, false)
     await warm($).catch(() => undefined) // whatever is sent, the cache warms up again
@@ -335,15 +385,17 @@ export const register: Register = (on, options) => {
       const p = await sessionPlan($)
       if (p) {
         const l = ((await $.store.get(ledgerKey(p))) ?? {}) as Ledger
-        return next({ ...e, context: [...(e.context ?? []), `Sattva cost meter (measured by the sattva mod, use it in the cost line): ${costLine(l)}`] })
+        return next({ ...e, context: [...ctx, `Sattva cost meter (measured by the sattva mod, use it in the cost line): ${costLine(l)}`] })
       }
     }
-    return next(e)
+    return own.length ? next({ ...e, context: ctx }) : next(e)
   }).catch(($, e, next) => next(e))
 
   // an edit inside a task folder binds the session to that plan (the plan stage writes plan.md this way)
   on('tool.call', async ($, e, next) => {
     const call = await economyTool($, e) // a start_session for an implement child may get `model` (economy, I-3)
+    const x = e as { agentId?: unknown; skill?: unknown }
+    if (!x.agentId && (isOrchestratorCall(e.tool, e) || (e.tool === 'Skill' && x.skill === 'sattva:sessions'))) await markOrch($).catch(() => undefined)
     const { file_path, notebook_path } = e as { file_path?: unknown; notebook_path?: unknown }
     const path = file_path ?? notebook_path
     if (EDITS.has(e.tool) && typeof path === 'string') await bindEdit($, path).catch(() => undefined)
@@ -357,6 +409,7 @@ export const register: Register = (on, options) => {
     economyDone(e)
     const out = await next(e)
     if (e.agentId) return out
+    await orchSaid($, e.answer).catch(() => undefined)
     try {
       const said = await recordAnswer($, e) // before the handoff: /clear carries this answer's command
       await checkHandoff($, e.answer)

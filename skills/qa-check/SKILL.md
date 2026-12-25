@@ -28,6 +28,9 @@ later command in that fenced block; the sentence before it says whether the user
 Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+With a `Sattva: the orchestrator of this session is` line in the context, the `Next:` line is for that orchestrator,
+not for the user: the step it will send; an action only the owner may take goes on a line `владельцу: …` above it
+(`${CLAUDE_SKILL_DIR}/../sessions/references/ORCHESTRATOR.md` § 7).
 
 **Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
 menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
@@ -200,6 +203,19 @@ a syntax or runner error is an automation defect (repair, re-prove); a missing s
 assertion that fails is `Failed` — regression evidence, not a reason to regenerate the script. After a revision or
 working-tree change, replay all matching scripts including previously passed cases, so regressions show up.
 
+### After a failed case (both modes)
+
+A `Failed` case does not end the run: go on to the next one until every case has a result or the user stops.
+
+A case that needs what the failed one did not deliver — its precondition or steps use a record, state or screen that now does not
+exist — is not run (nor is its replay) and not asked about: `[ ]`, `Blocked`, comment `depends on TC-NNN (failed) — <what is missing>`. The same
+holds for a case that depends on such a blocked one. When the missing state can be prepared another way within the Step 2 safety
+rules, or the dependence is not clear, run the case. Sharing a feature or a screen with the failed case is not dependence.
+When the failed case passes on a retest, every case it blocked becomes `Pending` again and is run in the same call.
+
+Fixes wait until the end. When the run is over, collect the `Failed` cases of the current binding into one list, `## Defects` of
+`qa-check.md`: each distinct defect once, with observed vs expected, the cases that show it and the cases it blocks.
+
 ### Debt cases (both modes)
 
 A case with `Covers: D<k>` that just got `Passed` closes line `D<k>` of the plan's `## Debt` right after `qa-check.md` is
@@ -215,7 +231,8 @@ report:
 QA check: <human|agent> · folder: <qa_dir> · tested: <revision | build id>
 Cases: <n> = passed <a> + failed <b> + blocked <c> + pending <d> + stale <e>
 Intent: <I-n with all cases passed | I-n with a failed/blocked/pending case>   ← when the cases carry `Covers:`
-Failed: <TC-… one line each | none> · Blocked: <TC-… and why | none>
+Failed: <TC-… | none> · Blocked: <TC-… and why | none>
+Defects: <one line each: what is wrong — TC-… that show it, TC-… it blocks | none>
 Debt: closed <D-ids> · open <D-ids> | none
 Files: <qa-check.md> · <replay/ files created or run | none>
 Blocked on me: <authorizations, credentials, decisions | none>
@@ -225,7 +242,8 @@ Next: <failed → fix and rerun /sattva:qa-check <mode>; blocked human-verifiabl
 After an agent run with `Blocked` cases that a person can check (`human`, `browser-ui`, `hybrid` with observable steps,
 `unknown`), ask whether to run them now in human mode and continue in the same call if yes. Do not offer human mode for
 blocked `backend-test`, `cli`, `api`, `file-docs` or `database-read` cases — recommend adding the automated check or
-providing the missing command, fixture or service instead.
+providing the missing command, fixture or service instead. A case blocked by a failed one is not offered either: it waits for
+the fix.
 
 ## Artifacts and gates
 

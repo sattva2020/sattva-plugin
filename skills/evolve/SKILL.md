@@ -31,6 +31,9 @@ later command in that fenced block; the sentence before it says whether the user
 Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+With a `Sattva: the orchestrator of this session is` line in the context, the `Next:` line is for that orchestrator,
+not for the user: the step it will send; an action only the owner may take goes on a line `владельцу: …` above it
+(`${CLAUDE_SKILL_DIR}/../sessions/references/ORCHESTRATOR.md` § 7).
 
 **Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
 menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
@@ -183,7 +186,7 @@ rules, no sources of Step 1, no 8-proposal cap. The script is `node '${CLAUDE_SK
    `CHANGELOG.md` under `## [Unreleased]` → `### Changed`, in the item for `/sattva:<skill>` (create the `### Changed` heading
    and the item if missing): what the text asks now, keys only through `docs/sattva/evolve-log.md`, no project or task
    names. An edit of `agents/<name>.md` goes into the item of the skill that dispatches it: `verifier` → `/sattva:verify`,
-   `feedback-judge` → `/sattva:feedback`, `analyzer` and `validator` → `/sattva:check`, `review-validator` →
+   `feedback-judge` → `/sattva:feedback`, `analyzer` and `validator` → `/sattva:check`, `fix-reader` → `/sattva:fix`, `review-validator` →
    `/sattva:review`. Its diff is shown in step Show with the diff of its section; a `Reject` of the section → no line. The log: the script with `evolved --skill <skill> --accepted <keys>
    --rejected <keys> --checked <key>=<outcome>,…` (keys joined by `,`; `--checked` for every finding a checked diff
    answers, those `not run` included, and for no other — a negative result is logged too; a key `not answered after

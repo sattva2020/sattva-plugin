@@ -32,12 +32,12 @@ test('I-7: a plan held by another live session → waiting with the owner; other
   const held = run(() => ({ owner: owner(), mine: false, live: true }));
   assert.deepEqual(held.message, []);
   assert.equal(held.waiting[0].reason, `план ведёт local a · ветка x с ${SINCE}`);
-  assert.equal(run(() => ({ owner: owner(), mine: true, live: true })).message[0].step, `/sattva:implement ${P}`, 'mine');
-  assert.equal(run(() => ({ owner: null, mine: false, live: false })).message.length, 1, 'no owner');
-  assert.equal(run(() => ({ owner: owner(), mine: false, live: false })).message.length, 1, 'stale owner');
-  assert.equal(run(() => ({ ok: true, off: true })).message.length, 1, 'SATTVA_GATES=off');
-  assert.equal(run(() => { throw new Error('boom'); }).message.length, 1, 'error → the step stays');
-  assert.equal(classify(child(), { self: 'p', factsOf: facts([pl()]) }).message.length, 1, 'no ownerOf → as before');
+  assert.equal(run(() => ({ owner: owner(), mine: true, live: true })).waiting[0].arg, `/sattva:implement ${P}`, 'mine');
+  assert.equal(run(() => ({ owner: null, mine: false, live: false })).waiting[0].code, 'human', 'no owner');
+  assert.equal(run(() => ({ owner: owner(), mine: false, live: false })).waiting[0].code, 'human', 'stale owner');
+  assert.equal(run(() => ({ ok: true, off: true })).waiting[0].code, 'human', 'SATTVA_GATES=off');
+  assert.equal(run(() => { throw new Error('boom'); }).waiting[0].code, 'human', 'error → the step stays');
+  assert.equal(classify(child(), { self: 'p', factsOf: facts([pl()]) }).waiting[0].code, 'human', 'no ownerOf → as before');
   const fix = run(() => ({ owner: owner(), mine: false, live: true }), [pl({ verdict: 'FAIL', verify: true })]);
   assert.match(fix.waiting[0].reason, /^план ведёт local a/, '/sattva:fix verify is checked too');
   let asked = 0;
@@ -69,7 +69,7 @@ test('I-7 on real git: the session that holds the plan itself gets its step; a f
   const sessions = child({ worktreePath: wt, originCwd: w.a, branch: undefined });
   const ownerOf = (dir, plan) => show(plan, { cwd: dir, env: ENV });
   assert.equal(take(P, { cwd: wt, env: ENV, stage: 'implement' }).ok, true);
-  assert.equal(classify(sessions, { self: 'p', factsOf: facts([pl()]), ownerOf }).message.length, 1, 'detached worktree holds it');
+  assert.equal(classify(sessions, { self: 'p', factsOf: facts([pl()]), ownerOf }).waiting[0].code, 'human', 'detached worktree holds it');
   assert.equal(take(P, { cwd: w.b, env: ENV, stage: 'implement', force: true }).ok, true);
   const out = classify(sessions, { self: 'p', factsOf: facts([pl()]), ownerOf });
   assert.match(out.waiting[0]?.reason ?? '', /^план ведёт local b · ветка main с /);
@@ -84,6 +84,6 @@ test('triage git mode stays read-only: no fetch of sattva/owners', () => {
   git(wt, 'commit', '-qam', 'task');
   const r = spawnSync(process.execPath, [TRIAGE, 'git'], { cwd: w.a, encoding: 'utf8', env: ENV });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /wt · осталось · \/sattva:implement/);
+  assert.match(r.stdout, /wt · ждёт тебя · эту команду запускаете вы: \/sattva:implement/);
   assert.equal(spawnSync('git', ['-C', w.a, 'rev-parse', '-q', '--verify', 'refs/remotes/origin/sattva/owners']).status, 1);
 });

@@ -32,3 +32,24 @@ test("the plugin option wins over the setting; auto follows it", async () => {
   expect(pickLang('auto', undefined)).toBe('en')
   expect(pickLang('zh', undefined)).toBe('en')
 })
+
+test('the task map words exist in every language and mapDone carries the number', async () => {
+  for (const lang of LANGS) {
+    const t = strings(lang)
+    for (const k of ['mapTitle', 'scopeTasks', 'mapAhead', 'mapWhy', 'mapNow', 'mapPartial'] as const) expect([lang, k, !!t[k]]).toEqual([lang, k, true])
+    expect(t.mapDone('12')).toContain('12')
+  }
+  expect(strings('ru').mapDone('3')).toBe('готово: 3')
+  expect(strings('en').mapTitle).toBe('Task map · whole project')
+})
+
+test('the words of the orchestrator view exist in every language', async () => {
+  for (const lang of LANGS) {
+    const t = strings(lang)
+    for (const k of ['working', 'tests', 'otherSession', 'mergeReady', 'mergeAsk', 'early', 'ownTitle', 'copied', 'notOpened', 'openUnknown', 'notCopied', 'apiPrices'] as const) expect([lang, k, !!TABLE[k]?.[lang]]).toEqual([lang, k, true])
+    expect(t.r_human('/sattva:implement docs/sattva/x/plan.md')).toContain('implement')
+    expect(t.r_human('/sattva:implement docs/sattva/x/plan.md')).not.toContain('plan.md')
+  }
+  expect(strings('ru').mergeText('claude/c', 'main', 'T')).toBe('Влей ветку claude/c (сессия «T») в локальный main: план проверен.')
+  expect(strings('ru').mapLine('4', '2', '1')).toBe('готово 4 · начато 2 · впереди 1')
+})

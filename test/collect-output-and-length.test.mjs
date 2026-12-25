@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as collector from '../skills/verify/scripts/collect.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const { git } = collector;
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'verify', 'scripts', 'collect.mjs');
@@ -18,16 +19,11 @@ after(() => { for (const r of roots) try { rmSync(r, { recursive: true, force: t
 function put(root, files) {
   for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
 }
-function commit(root, files, msg) {
-  put(root, files);
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg);
-}
 // a repository with a plan, then one more commit with the task's files
 function repo(start, change = { 'src/a.js': '1' }) {
   const root = mkdtempSync(join(tmpdir(), 'ks-big-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x', '.gitignore': 'node_modules\nbin\n*.log\n', ...start }, 'start');
   commit(root, { [PLAN]: '# Plan: x\n\nLevel: M · Mode: feature · Status: implementing\nSettings: tests — yes\n' }, 'docs(plan)');
   commit(root, change, 'feat: a');
@@ -66,12 +62,12 @@ test('3 MB of uncommitted changes do not break the git calls', () => {
 });
 
 test('each way a command does not finish has its own name', () => {
-  const node = (js, opts) => spawnSync(process.execPath, ['-e', js], { encoding: 'utf8', ...opts });
+  const node = (js, opts) => spawnSync(process.execPath, ['-e', js], { cwd: tmpdir(), encoding: 'utf8', ...opts });
   const reason = (r) => collector.notRunReason(r, 'tool');
   assert.match(reason(node("process.stdout.write('x'.repeat(5000))", { maxBuffer: 1000 })), /^output over /);
   assert.match(reason(node('setTimeout(() => {}, 4000)', { timeout: 200 })), /^timeout after /);
   assert.equal(reason({ status: null, signal: 'SIGKILL' }), 'killed by SIGKILL');
-  assert.equal(reason(spawnSync('no-such-tool-ks', [], { encoding: 'utf8' })), 'tool not found');
+  assert.equal(reason(spawnSync('no-such-tool-ks', [], { cwd: tmpdir(), encoding: 'utf8' })), 'tool not found');
   for (const code of ['E2BIG', 'ENAMETOOLONG']) assert.equal(reason({ status: null, signal: null, error: { code } }), 'command line too long');
   assert.equal(reason({ status: null, signal: null, error: { code: 'EACCES' } }), 'could not start: EACCES');
   assert.equal(reason({ status: 0, signal: null }), null);

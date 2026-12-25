@@ -6,9 +6,9 @@
 ### TC-001: [Test Case Name]
 
 **Priority:** [High / Medium / Low]
-**Type:** [Positive / Negative / Edge / Regression]
+**Type:** [Positive / Negative / Edge / Regression / Full path]
 **Execution surface:** [browser-ui / cli / backend-test / api / file-docs / database-read / hybrid / human]
-**Covers:** [I-n, I-m | "Done means" clause | unrequested]
+**Covers:** [I-n, I-m | "Done means" clause | past failure (commit / note path) | unrequested]
 
 **Precondition:** (optional field)
 

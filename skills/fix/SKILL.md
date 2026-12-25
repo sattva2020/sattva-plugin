@@ -28,8 +28,11 @@ later command in that fenced block; the sentence before it says whether the user
 Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+With a `Sattva: the orchestrator of this session is` line in the context, the `Next:` line is for that orchestrator,
+not for the user: the step it will send; an action only the owner may take goes on a line `владельцу: …` above it
+(`${CLAUDE_SKILL_DIR}/../sessions/references/ORCHESTRATOR.md` § 7).
 
-**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes before the closing summary — required, also on S (skill: `fix`).
+**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes only when the owner asks, before the closing summary — never by itself (skill: `fix`).
 
 **Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
 menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
@@ -122,15 +125,28 @@ is itself wrong, STOP and ask the human; they decide (and set `Status: abandoned
 ### Verify findings mode — `/sattva:fix verify`
 
 **At the ceiling — first.** Run `node ${CLAUDE_SKILL_DIR}/../verify/scripts/collect.mjs <plan> --history`. A
-`ceiling: reached` line → fix nothing: say that the verifier will not run for this plan again until every open finding
-is decided (accept / debt / back to the plan), and make the Next `/sattva:verify <plan>` (it shows the ceiling menu).
+`ceiling: reached` or `stall: reached` line → fix nothing: say that the verifier will not run for this plan again until every open finding
+is decided (accept / debt / back to the plan), and make the Next `/sattva:verify <plan>` (it shows the ceiling or stall menu).
 
-`verify critical` narrows the list to the critical findings: every `wrong` line, every open `review <n> — critical`
+**Before the first edit** read `${CLAUDE_SKILL_DIR}/references/VERIFY-MODE.md` whole and follow it: note `HEAD`; a class
+that was already in the last judged run gets a change of approach, not one more patch; after item 7 run the project's
+quick rule tests, then let the independent `sattva:fix-reader` read the fix — at most twice — before the commit of item 8.
+
+`verify critical` narrows the list to the critical findings: every `wrong` line, every `silent … — critical` line, every open `review <n> — critical`
 line of `## Sweep`, and an Architecture or Security gate `fail`. The rest (rule-only findings, `Settings: violated`) are listed as `left open` in the report — they keep the
 verdict FAIL until fixed or until their rule changes.
 
+**Cause first.** A `wrong` / `missing` line with `Cause: plan | intent`: look for the quoted words of its `Cause:` in the live text
+of the file `<path>` — in a plan without `## Implementation notes`, in an intent without struck `~~I-n …~~` lines and without
+`## Decisions log` (the line number does not count: an edit above shifts it; old words in a "was: …" record or in a struck line are
+the trace of an edit, not the text). The words are there → the line was not changed → fix the finding neither by code nor by an edit of
+the plan or the intent: `not fixed — cause: plan <path:line> → /sattva:plan <plan>` (`intent` → `/sattva:intent <intent>`), and that
+command is the `Next:` after the pass. The words are gone → the line was changed → fix the finding as an error of the code, by the
+present text of that line. A line without `Cause:` is a finding of the code. The other findings of the pass are fixed as usual.
+
 Read `verify.md` next to the active plan. Its verdict is not FAIL → say so and STOP. `not proven`, `BLOCKED` and
 `Unconfirmed` items, `Advisory:` and `Minor:` lines (the `Advisory: review … — suggestion` lines of `## Sweep` too),
+`Advisory: silent …` and `Declined to judge:` lines,
 the ids on `Late: … (advisory)`, the keys under `accepted findings:` in `## Checks` (a row id there only while carried as `accepted`; judged again in `## Report` it is a defect) and the `## Carried` rows are not
 defects — leave them out of the list and do not fix them. Otherwise fix all of them in one pass inside the active plan — every finding and every place
 of its class: no new plan, no mode question. The task files are the `files:` list in `## Checks` of that `verify.md`
@@ -138,31 +154,46 @@ plus the files changed since its commit. In this order:
 
 1. **The list.** Each `rule … — fail` line with all its `file:line`, the places after `sites to cover:` and its
    `Class:` — minus the places whose file is under `accepted violations:` for that rule in `## Checks` (any line); every `wrong` line with its `Class:` and
-   `Repro:`; every `Decision:` line; every `Unrequested:` item; `Settings: violated`; an `Architecture gate: fail`;
+   `Repro:`; every `silent … — critical` line with all its places, its `Class:` and `Repro:`; every `Decision:` line; every `Unrequested:` item; `Settings: violated`; an `Architecture gate: fail`;
    from `## Sweep` of that `verify.md`, each `review <n> — critical` line with its `Repro:` and `Fix:`, and the security
    findings behind its `Security gate: fail`.
    An `Unrequested:` item is fixed by tracing it: a change inside the scope of an existing task (the same class of
    fix, a neighbour its rule asked to walk) → write it into that task's text in the plan (a drift edit, not only a
    note); a change no task covers → revert it; a change worth keeping that no task covers → new work (item 2). A `## Report` that is
    `not judged — … failed`: each `build:` / `test:` line of `## Checks` with ` → fail` is a finding, and its output is
-   the regression check. Print the list numbered. Before each finding of this list run `beat` (see "One session per
+   the regression check (`touched: … → fail` there is a finding too). A `full run: … → fail` line in `## Checks` of a judged report is a
+   finding as well: its red tests are in the files of `test log:`. Print the list numbered. Before each finding of this list run `beat` (see "One session per
    plan").
 2. **New work is not a fix.** A finding whose fix needs a function, task, endpoint, screen or behaviour that no task,
    row or `I-n` asks for is not fixed here: `not fixed — new work: <what> → /sattva:plan <plan path>`, and then that
    command is the `Next:` line.
+   A `silent … — critical` finding is the exception: a change that takes its bad result away is a fix, although the plan
+   is silent about it. A new screen, endpoint or feature for the user stays new work. Several reasonable fixes that behave differently for the user (do not
+   repeat the payment / look up its outcome first) → one AskUserQuestion before the edit: the finding, the behaviours, the recommended one first; AskUserQuestion is unavailable → ask in text and leave this finding `not fixed — waiting for the choice`; then `Next:` is `/sattva:fix verify` after the answer. One reasonable
+   behaviour → no question.
+   The same question comes before the edit of a `wrong` line when both hold: its bad result is one of the four cases (someone else's or
+   hand-made data erased or spoiled, money charged twice, an irreversible external action repeated, access to others' data opened), and
+   neither the plan nor the intent chooses between the reasonable behaviours. A line chooses only when it names the behaviour, not just the
+   outcome: it does → no question, quote that line in the report. Every other `wrong` line is fixed without a question.
+   Several findings about one place or one bad result → one question for all of them, and none of them is edited before the answer.
+   Write the behaviour, in one phrase, into the text of the task whose `files:` own the place; no task owns it → the task whose new code relies on it, and add the file to its `files:`: the next verifier
+   reads it as a requirement.
 3. **The whole class.** The verifier's `Class:` is a hint: widen it and grep every task file for the same call, guard,
    pattern, missing step and the neighbouring places. Print each as `Class <name>: <file:line>; …`. Fix at the shared
    point where there is one (one guard in the function every call goes through, one reset for the whole module);
    otherwise fix every place in this same pass.
-4. **Repro and a test for the class.** Before the change run the `Repro:` of every `wrong` line and quote the failure
+4. **Repro and a test for the class.** Before the change run the `Repro:` of every `wrong` line and every `silent … — critical` line and quote the failure
    (Regression-First Policy); after it, the same `Repro:` and its passing line. One NEW test file per class that walks
-   every place or checks the shared point; run it on the code before the fix (revert the fix, run, restore) and quote
-   the red line — `red on revert`.
+   every place or checks the shared point, with one test per fixed bug in it: the places and inputs of its class are rows of that one test,
+   not tests of their own (a project rule that asks for more is stronger); write it before the fix, run only it, see it fail on its own check (not on a typo or an
+   import) and quote the red line — `red before the fix`. The fix is already in the code and nobody saw this test red → put the
+   defect back once, run this test, restore, and quote the red line — `red on revert`: once per test, restored in `finally` or from
+   git, then `git diff` shows that the code is as it was; never with real keys, payments or publishing.
+   A test before the fix is impossible or pointless (`tests — no`, texts, settings) → one line in the notes,
+   `- <YYYY-MM-DD> Task <n> — no test before the code — <reason>`, and no break of the code in its place.
    A `wrong` line whose defect is missing evidence while the code is right (a probe output or a check script that a task
    asks for is absent): its `Repro:` is the command that shows the absence. Instead of the new test file, create the
-   missing evidence at every place of the class, run it and quote its passing line. A check script is also proved
-   `red on revert` (break what it guards, run, restore); a recorded output guards nothing — write `red on revert: n/a —
-   recorded output`. A finding that also changes code still needs the class test above.
+   missing evidence at every place of the class, run it and quote its passing line. A finding that also changes code still needs the class test above.
 5. **`Decision:`.** Read the named earlier intent whole and find every `I-n` and confirmed decision the diff or this
    plan contradicts, not only the named one. Ask once (AskUserQuestion): `Supersede <path> I-a, I-b, I-c? (<why, one
    line>)` — Yes / No. Yes → one line in this task's intent `## Decisions log` (the only intent edit fix ever makes,
@@ -178,12 +209,16 @@ plus the files changed since its commit. In this order:
    `${CLAUDE_SKILL_DIR}/../evolve/SKILL.md` and follow its `add` path with that line (it shows the diff and asks
    itself); No → a line in the notes. No rule is written without that yes.
 7. **Rules before the commit.** Check every MUST / MUST NOT line of the project rules (Step 0, item 2) against fix's
-   own diff (`git diff` and new files) — red on revert for new tests, walking the neighbours — and fix a break before
+   own diff (`git diff` and new files) — a break the project rules themselves demand, walking the neighbours — and fix a break before
    committing. Re-check each failing rule against **all** changed files of the plan (not only the cited lines) and fix
    other lines this task added or changed that break it too.
+   With `full run — once` in `Settings:` run after the last edit, before the commit of item 8,
+   `node "${CLAUDE_SKILL_DIR}/../verify/scripts/in-turn.mjs" collect.mjs <plan> --touched [--in <subfolder>] -- <the project's test command with the files named>`
+   (Bash, `timeout: 600000`; `still running:` → the same command again) — the tests of the touched files together with those that
+   were red — until `touched: … → pass`. No full run here: verify makes it, a new one after a red one.
 8. **Notes and the commit.** In `## Implementation notes`, one line per finding: `- <YYYY-MM-DD> fix verify — <finding
    id> — Class: <name> — sites: <file:line; …> — fixed at <shared point | each site> — Repro before: <line> → after:
-   <line> — test: <file> (red on revert: <output line>)`; and one line `- <YYYY-MM-DD> fix verify — rules self-check:
+   <line> — test: <file> (red before the fix | red on revert: <output line>)`; and one line `- <YYYY-MM-DD> fix verify — rules self-check:
    <r> rules — pass <p>, n/a <n>; fixed before commit: <rule — file:line> | none`. Run `beat`, then commit code, plan
    (and intent after item 5) together, then `release`.
 
@@ -200,7 +235,7 @@ Then ask once (AskUserQuestion, recommended first): **Fix now** — investigate 
 **Plan first** — write a plan for review, fix later (level M). A bug that touches data/schema, security/auth/payments or
 a module owned by others is L: say so and use `/sattva:start` instead.
 
-- **Fix now (S)** → create `docs/sattva/<YYYY-MM-DD>-fix-<slug>/plan.md` (slug from the problem) in the short format below, with `Status: implementing`, `take` it right away (see "One session per plan"), then go to Step 2.
+- **Fix now (S)** → create `docs/sattva/<YYYY-MM-DD>-fix-<slug>/plan.md` (slug from the problem) in the short format below, with `Status: implementing`, `take` it right away (see "One session per plan"), then go to Step 2. Its `Settings:` gets no `full run — once`: S has no verify.
 - **Plan first (M)** → Step 1.1. It takes no plan: `/sattva:implement` takes it.
 
 ```markdown
@@ -232,9 +267,11 @@ Settings: tests — <yes|tdd|no> (<why, from repo>) · logging — <minimal|stan
 Investigate with Step 2 (budget below), then write `plan.md` in the same folder with `Level: M · Mode: fix ·
 Status: draft` in exactly the `/sattva:plan` format (Original Request, `## Requirements Reconciliation` with header
 `| Decision | Source | Verification evidence |`, `Project rules check:` line, `## Risks` with Could break / Riskiest step /
-Rejected alternatives, `## Tasks` as `- [ ] N. <task> — files: … — check: …`). The tasks follow the Fix Checklist:
+Rejected alternatives, `## Review Focus`, `## Tasks` as `- [ ] N. <task> — files: … — check: …`). `## Assumptions` goes between `## Risks` and `## Review Focus`, in the `/sattva:plan` shape. The tasks follow the Fix Checklist:
 regression check first, run it and confirm it reproduces the problem (or record the fallback), smallest fix, rerun the
 same check, closest related checks. Add `## Root cause` (suspected) and `## Prevention` (filled after the fix).
+`Settings:` gets `full run — once` and every task its `Tests:` line by the same format (its exceptions too); a fixed bug is one test that
+catches it.
 
 Show the plan. **STOP here. Do NOT apply the fix.** Immediately offer Approve: "Approve with
 `/sattva:plan <path to plan.md>`" (it takes an existing draft straight to Approve), then `/sattva:implement`
@@ -285,6 +322,10 @@ project has it; for `minimal` add none. Do not refactor unrelated code or add fe
 - Check the code compiles/runs.
 - Rerun or revisit the same regression check from Step 2.5 and confirm the fixed behavior; quote the passing output.
 - Verify the logic is correct and no regressions were introduced; run the closest existing related test suite.
+- A full run is not required here. When you do make one for a fix with a committed plan: `node "${CLAUDE_SKILL_DIR}/../verify/scripts/in-turn.mjs" collect.mjs <plan> --tests`
+  (Bash, `timeout: 600000`; `still running:` → the same command again) — verify then counts it on the same code.
+- `full run — once` in `Settings:` → never a full run here: `--touched` with the tests of the touched files and those that were red, as in
+  item 7 of Verify findings mode.
 
 ### Step 5: Suggest more coverage
 

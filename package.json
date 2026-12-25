@@ -1,12 +1,13 @@
 {
   "name": "@sattva2020/sattva-plugin",
-  "version": "0.10.6",
+  "version": "0.10.11",
   "description": "Sattva — intent-first workflow for Claude Code (plugin) with an AI Factory adapter.",
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node skills/verify/scripts/test-lock.mjs node --test --import ./test/feedback-off.mjs test/*.test.mjs",
-    "test:fast": "node skills/verify/scripts/test-lock.mjs node test/run-fast.mjs"
+    "test": "node skills/verify/scripts/test-lock.mjs node test/run.mjs",
+    "test:fast": "node skills/verify/scripts/test-lock.mjs node test/run.mjs --fast",
+    "test:full": "node skills/verify/scripts/test-lock.mjs node test/run.mjs --all"
   },
   "license": "MIT"
 }

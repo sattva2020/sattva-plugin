@@ -16,18 +16,19 @@ added after it (I-6). M plans and plans verified before the sweep existed (`swee
 - Step 1 stopped on `verifier: not called — <build | test> failed` → no sweep, `Sweep: not run — <build | test> failed`;
   it stays due and runs on the first run whose checks are green (I-10).
 
-## Run — one message, then security
+## Run — security, then one message
 
-1. In **one message**, two Agent calls; both run in the background:
+1. Call the Skill tool: `/sattva:security <plan path> sweep` (with `tasks added`:
+   `/sattva:security <plan path> sweep files: <a, b>`). The `sweep` marker means no menu and no `Next:`; its answer
+   ends with the `Security gate: …` line — that is this run's Security gate (Step 1).
+2. Then in **one message** two Agent calls, both with `run_in_background: false` (the turn, and with it the model of this
+   skill, does not end while they run):
    - `subagent_type: "sattva:verifier"` — the Step 3 prompt as always, except the security line: it says
      `Security gate: in the sweep (not for the verifier)`.
    - `subagent_type: "general-purpose"`, `model: "opus"` — the review finder. Prompt: "Read
      `${CLAUDE_SKILL_DIR}/../review/SKILL.md` and do its section *Called from /sattva:verify (sweep)* for base `<base>`
      (with `tasks added`: `-- <a> <b>`). Return the `### Item N (section: critical|suggestion)` blocks; start no agents,
      write no files."
-2. While they run, call the Skill tool: `/sattva:security <plan path> sweep` (with `tasks added`:
-   `/sattva:security <plan path> sweep files: <a, b>`). The `sweep` marker means no menu and no `Next:`; its answer
-   ends with the `Security gate: …` line — that is this run's Security gate (Step 1).
 3. The finder's and the validator's answers: `node ${CLAUDE_SKILL_DIR}/scripts/answer.mjs print <agent id>` (its id, as
    it came back) — from the journal, not from the notification; the format of `## Sweep` does not change (the ids go to
    `sweep source:` in `## Checks`, JUDGE.md § Cross-check). When the finder is back, run Step 4 of the review skill from this main context: Agent

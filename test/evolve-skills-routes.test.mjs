@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as fb from '../skills/feedback/scripts/feedback.mjs';
+import { commitAll, gitStep, initRepo } from './git-copies.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const mode = readFileSync(join(root, 'skills/evolve/SKILL.md'), 'utf8').replace(/\r\n/g, '\n').split('\n## ').find((s) => s.startsWith('Mode skills'));
@@ -83,12 +84,9 @@ const g = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.emai
 // a throwaway Sattva repository (plugin.json named sattva, skills/verify committed and tagged v0.9.1), as repo() in feedback-evolve.test.mjs
 function repo() {
   const d = mkdtempSync(join(tmpdir(), 'ks-evrepo-'));
-  g(d, 'init', '-q');
-  mkdirSync(join(d, '.claude-plugin'), { recursive: true });
-  writeFileSync(join(d, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'sattva', version: '0.9.1' }));
-  mkdirSync(join(d, 'skills/verify'), { recursive: true });
-  writeFileSync(join(d, 'skills/verify/SKILL.md'), '# Verify\n\n## Step 2 — run\nRun it.\n');
-  g(d, 'add', '.'); g(d, 'commit', '-qm', 'init'); g(d, 'tag', 'v0.9.1');
+  initRepo(d);
+  commitAll(d, { '.claude-plugin/plugin.json': JSON.stringify({ name: 'sattva', version: '0.9.1' }), 'skills/verify/SKILL.md': '# Verify\n\n## Step 2 — run\nRun it.\n' }, 'init');
+  gitStep(d, ['tag', 'v0.9.1']);
   return d;
 }
 

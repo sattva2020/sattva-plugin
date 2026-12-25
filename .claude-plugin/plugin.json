@@ -1,7 +1,7 @@
 {
   "name": "sattva",
   "displayName": "Sattva — intent-first workflow for Claude Code",
-  "version": "0.10.6",
+  "version": "0.10.11",
   "description": "Intent-first workflow sized to the change: S (just do it and check), M (short plan with Risks), L (intent → plan → independent check → implement → verify). Built on Anthropic's AI-native SDLC playbook and Claude Code best practices; the plan is the spec.",
   "author": { "name": "sattva2020", "email": "ruslan.griban@gmail.com" },
   "repository": "https://github.com/sattva2020/sattva-plugin",
@@ -19,7 +19,7 @@
     "feedback": {
       "type": "boolean",
       "title": "Agent feedback",
-      "description": "Chain skills write a short self-report on the skill text, a judge checks it; stored only on this machine in ~/.claude/sattva-feedback. /sattva:feedback shows the summary.",
+      "description": "On your request (/sattva:feedback report, judge) chain skills write a short self-report on the skill text and a judge checks it; stored only on this machine in ~/.claude/sattva-feedback. /sattva:feedback shows the summary.",
       "default": false
     },
     "panel": {
@@ -31,7 +31,7 @@
     "economy": {
       "type": "boolean",
       "title": "Economy mode",
-      "description": "Run each Sattva stage on the cheapest model that fits: Opus for judgement stages, Sonnet for execution, Haiku for plain reading by subagents. Never overrides a model you pick in the picker mid-session (a pick before the first message or right after /clear counts as the starting model). /sattva-economy off turns it off for a session.",
+      "description": "Run each Sattva stage on the cheapest model that fits: Opus for judgement stages, Sonnet for execution, Haiku for plain reading by subagents. Never overrides a model you pick in the picker mid-session (a pick before the first message or right after /clear counts as the starting model). /sattva-economy off turns it off for a session. An orchestrator session and the driver of an agent or rush chain run on Sonnet even with this off.",
       "default": false
     }
   }

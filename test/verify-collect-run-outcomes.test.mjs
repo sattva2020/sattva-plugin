@@ -6,19 +6,23 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { alive } from './process-alive.mjs';
 
-process.env.SATTVA_CHECK_TIMEOUT_MS = '3000';
+// Roomy: on a loaded machine a check must not hit the time limit before what its case is about.
+process.env.SATTVA_CHECK_TIMEOUT_MS = '60000';
 process.env.SATTVA_CHECK_MAX_OUTPUT_MB = '1';
 const LOCK = join(mkdtempSync(join(tmpdir(), 'ks-outcome-lock-')), 'lock.json');
 process.env.SATTVA_TEST_LOCK_FILE = LOCK;
 delete process.env.SATTVA_TEST_LOCK_HELD;
 delete process.env.NODE_TEST_CONTEXT; // run() takes the real machine lock (here: a file of this test), not the nested no-op
 const { run } = await import('../skills/verify/scripts/collect.mjs');
+// The limit is read at import: a second copy with a short one for the timeout case.
+process.env.SATTVA_CHECK_TIMEOUT_MS = '10000';
+const { run: runShort } = await import('../skills/verify/scripts/collect.mjs?short');
 
 const posix = process.platform !== 'win32';
 const dirs = [];
 after(() => { for (const d of dirs) try { rmSync(d, { recursive: true, force: true }); } catch { /* Windows file locks */ } });
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const gone = async (pid) => { for (let i = 0; i < 15 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100)); return !alive(pid); };
 
 // a check script: `kid` starts a grandchild that writes its pid and hangs; the script writes its own pid too
@@ -29,8 +33,8 @@ const KID = "const cp = require('child_process'), fs = require('fs');\n"
 const CASES = [
   { name: 'success', body: "console.log('ok');\n", line: (s) => `test: ${s} → pass\n    \`ok\`` },
   { name: 'non-zero exit', body: "console.error('broken'); process.exit(3);\n", line: (s) => `test: ${s} → fail\n    \`broken\`` },
-  { name: 'timeout', kid: true, body: 'ready(() => setInterval(() => {}, 1000));\n',
-    line: (s) => `test: ${s} → not run (timeout after 3 s — raise SATTVA_CHECK_TIMEOUT_MS)` },
+  { name: 'timeout', kid: true, short: true, body: 'ready(() => setInterval(() => {}, 1000));\n',
+    line: (s) => `test: ${s} → not run (timeout after 10 s — raise SATTVA_CHECK_TIMEOUT_MS)` },
   { name: 'killed by a signal', posix: true, kid: true, body: "ready(() => process.kill(process.pid, 'SIGKILL'));\n",
     line: (s) => `test: ${s} → not run (killed by SIGKILL)` },
   { name: 'could not start', posix: true, argv: ['./run.sh'], line: (s) => `test: ${s} → not run (could not start: EACCES)` },
@@ -49,7 +53,7 @@ for (const c of CASES) {
     const pids = () => ['self.pid', 'kid.pid'].filter((f) => existsSync(join(cwd, f))).map((f) => Number(readFileSync(join(cwd, f), 'utf8')));
     let left = [];
     try {
-      const out = run(cwd, 'test', argv);
+      const out = (c.short ? runShort : run)(cwd, 'test', argv);
       left = pids();
       assert.equal(out, c.line(shown));
       if (c.kid) assert.equal(left.length, 2, 'the check and its grandchild both started');

@@ -1,12 +1,13 @@
 // collect.mjs takes the machine test lock and runs `test:fast` when the project has it (plan verify-infra, Task 4).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { git, detect } from '../skills/verify/scripts/collect.mjs';
+import { commitAll, initRepo } from './git-copies.mjs';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'verify', 'scripts');
 const COLLECT = join(SCRIPTS, 'collect.mjs');
@@ -20,12 +21,10 @@ const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'ks-clock-')); dirs.pus
 
 function repo(pkg, settings) {
   const root = tmp();
-  git(root, 'init', '-q', '-b', 'main');
-  const put = (files) => { for (const [f, b] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), b); } };
-  const ci = (msg) => { git(root, 'add', '-A'); git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg); };
-  put({ 'README.md': 'x' }); ci('start');
-  put({ [PLAN]: plan(settings) }); ci('docs(plan)');
-  put({ 'package.json': JSON.stringify(pkg), 't.js': 'setTimeout(() => {}, 500);\n', 'src/a.js': '1\n' }); ci('feat: a');
+  initRepo(root, '-b', 'main');
+  commitAll(root, { 'README.md': 'x' }, 'start');
+  commitAll(root, { [PLAN]: plan(settings) }, 'docs(plan)');
+  commitAll(root, { 'package.json': JSON.stringify(pkg), 't.js': 'setTimeout(() => {}, 500);\n', 'src/a.js': '1\n' }, 'feat: a');
   return root;
 }
 function envFor(lockFile, extra = {}) {
@@ -68,16 +67,16 @@ test('(b) a live owner: not run (busy — pid, since), no path in the line, buil
   } finally { h.kill(); }
 });
 
-test('(c) the wait is not part of the run limit: owner leaves after 5 s, limit 4 s, the run takes 0.5 s → pass', async () => {
+test('(c) the wait is not part of the run limit: owner leaves after 16 s, limit 15 s, the run takes 0.5 s → pass', async () => {
   const dir = tmp(), lockFile = join(dir, 'lock.json');
   const h = sleeper();
   hold(lockFile, h.pid);
   fresh(A);
-  const child = spawn(process.execPath, [COLLECT, PLAN], { cwd: A, env: envFor(lockFile, { SATTVA_TEST_WAIT_MS: '30000', SATTVA_CHECK_TIMEOUT_MS: '4000' }), stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [COLLECT, PLAN], { cwd: A, env: envFor(lockFile, { SATTVA_TEST_WAIT_MS: '120000', SATTVA_CHECK_TIMEOUT_MS: '15000' }), stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   const closed = new Promise((r) => child.on('close', r));
-  await new Promise((r) => setTimeout(r, 5000));
+  await new Promise((r) => setTimeout(r, 16_000));
   h.kill();
   rmSync(lockFile, { force: true });
   await closed;

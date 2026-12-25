@@ -123,7 +123,7 @@ plan (machine time and verify runs, intent I-24 of `docs/sattva/2026-11-19-rush-
 - `--replay "<repo>@<sha>:<plan>" --replay-check "<command>"`: a clone at `<sha>^` with the plan folder of `<sha>`,
   its `## Release` removed and no origin; right = the check exits 0 and the verdict passes.
 - `--fast` adds `--settings {"fastMode": true}`; `--feedback on` sets `SATTVA_FEEDBACK=on` and keeps the
-  self-reports in the cell (`_feedback/`), otherwise feedback is off as in every other run.
+  self-reports in the cell (`_feedback/`) (they are written only when the cell's prompt asks for them), otherwise feedback is off as in every other run.
 
 ```bash
 python run.py --chain --dry-run --task all --arms chain,rush

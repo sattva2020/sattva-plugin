@@ -13,7 +13,7 @@ effort: high
 Judgment is delegated to the `sattva:verifier` agent, which did not write the code and sees no conversation.
 **Write/Edit are allowed for exactly two things:**
 `<plan folder>/verify.md` and the `Status:` value in the plan header (plus `Accepted unproven by …` / `Accepted violation by …` /
-`Accepted finding by …` in verify.md, and the plan's `## Debt` lines, for `accept` and Decide at the ceiling — `references/ACCEPT.md`). Never edit code, the intent, the rest of the plan, or tests. Fixing what verify finds is `/sattva:fix` or
+`Accepted finding by …` in verify.md, and the plan's `## Debt` lines, for `accept` and Decide at the ceiling — `references/ACCEPT.md`; with `full run — once` also the merge of `main` into the branch). Never edit code, the intent, the rest of the plan, or tests. Fixing what verify finds is `/sattva:fix` or
 `/sattva:implement`, not this skill — `Fix directly here` in Step 6 hands the turn to the fix skill's rules.
 
 **Roles.** Judge: `sattva:verifier` (the strongest model). Orchestrator: this skill (a mid model) — runs the commands,
@@ -31,8 +31,10 @@ later command in that fenced block; the sentence before it says whether the user
 Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+With a `Sattva: the orchestrator of this session is` line in the context, `Next:` is for that orchestrator
+(`${CLAUDE_SKILL_DIR}/../sessions/references/ORCHESTRATOR.md` § 7).
 
-**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes before the closing summary — required, also on S (skill: `verify`).
+**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes only when the owner asks, before the closing summary — never by itself (skill: `verify`).
 
 **Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
 menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
@@ -67,6 +69,7 @@ Arguments: `$ARGUMENTS` — `<plan path> [base ref] [--full]` (`--full` only wit
 - `accept …` → read `${CLAUDE_SKILL_DIR}/references/ACCEPT.md` first and follow it; it finds the plan itself.
 - Active plan = the plan.md of the newest task folder under docs/sattva/ — newest by the folder date prefix, then by plan.md mtime — whose Status is draft, approved or implementing. A plan elsewhere only when its path is the argument. If none: ask for the path, or stop with `no plan to verify`. Plan outside docs/sattva/ → say once: the gates never saw it.
 - `Status: draft` → stop and say so: verify measures an implementation, not a draft.
+- `full run — once` in `Settings:` → read `${CLAUDE_SKILL_DIR}/references/FULL-RUN.md` now and follow it at Step 1 and Step 4.
 - Read the plan header (`Level`, `Mode`, `Status`, `Authority`, `Settings`), the intent named in `Authority:` (or
   `intent.md` next to the plan), and the project rules (those that exist): `CLAUDE.md`, `.claude/CLAUDE.md`,
   `docs/architecture.md`, `.claude/rules/**/*.md` (`paths:` rules apply only to matching files), `AGENTS.md`.
@@ -74,9 +77,11 @@ Arguments: `$ARGUMENTS` — `<plan path> [base ref] [--full]` (`--full` only wit
 
 ## Step 1 — collect (one command)
 
-Run from the repository root, from Bash (in PowerShell `grep` is missing and the Architecture gate fails; a long run: `run_in_background`): `node ${CLAUDE_SKILL_DIR}/scripts/collect.mjs <plan path> [base ref] [--full]` — the diff base,
-this task's commits and files (uncommitted ones included), build / test / lint by `references/CHECKS.md`, then `delta:`,
-`judge:`, `rules scope:`, `release refs:`, `left the plan:`, `carried ids:`, the record-only marker, and under it `edited:` / `late watch:` / `accepted violations:` / `accepted findings:` / `late rule:` / `waiting:` / `sweep:` / `carried:` / `history:`. `verifier: not called` (failed build / test, `ceiling: …`, `nothing to judge …`) → no verifier (`references/LOOP.md`). **Installing dependencies is not allowed**; it honours `Settings:` (`tests — no` → no test run, no failure). A
+Run from the repository root, from Bash (in PowerShell `grep` is missing and the Architecture gate fails), in the foreground with `timeout: 600000`:
+`node ${CLAUDE_SKILL_DIR}/scripts/in-turn.mjs collect.mjs <plan path> [base ref] [--full]`. It answers `still running:` → the same command again, until the result
+comes; never `run_in_background`: a turn woken by a notification goes on with the model of the session, not of this skill. The result — the diff base,
+this task's commits and files (uncommitted ones included), `env:` / build / test / lint (`counted:`, `cap:`, `test log:`) by `references/CHECKS.md`, then `delta:`,
+`judge:`, `rules scope:`, `silence scope:`, `release refs:`, `left the plan:`, `carried ids:`, the record-only marker, and under it `edited:` / `late watch:` / `accepted violations:` / `accepted findings:` / `late rule:` / `waiting:` / `sweep:` / `carried:` / `history:`. `verifier: not called` (failed build / test, `ceiling: …`, `stall: …`, `nothing to judge …`) → no verifier (`references/LOOP.md`). **Installing dependencies is not allowed**; it honours `Settings:` (`tests — no` → no test run, no failure). A
 `not run` line is never a pass (a timeout: CHECKS.md, Limits); `pass (reused: …)` is a pass. `Mode: fix` plans: note whether existing test files were
 edited (a violation of the fix contract). A check the plan names (a task's `check:`, a read-only `curl` GET against a
 local/staging URL in the plan) may run as a second command: one line `second: <cmd> → pass | fail` in `## Checks`; `fail` is a test failure, the verifier is not called (`references/LOOP.md`).
@@ -90,11 +95,11 @@ lint warning, an unfinished-work marker (TODO / FIXME / HACK) or an undocumented
 
 ## Step 3 — the verifier
 
-`sweep: due — …` (L only) → read `references/SWEEP.md` and launch by it: the verifier and
-the review finder in one message, security beside them. Otherwise:
-call the agent (Agent tool, `subagent_type: "sattva:verifier"`). Its prompt contains **only** facts, no opinion:
+`sweep: due — …` (L only) → read `references/SWEEP.md` and launch by it: security first, then the verifier and
+the review finder in one message. Otherwise:
+call the agent (Agent tool, `subagent_type: "sattva:verifier"`, `run_in_background: false`). Its prompt contains **only** facts, no opinion:
 plan path, intent path, base ref, the Step-1 lines above the record-only marker (incl. the gate lines; never the
-evidence of carried rows), and the project-rules file list. It returns one line per task, Reconciliation row and `I-n`
+evidence of carried rows), and the project-rules file list. It returns one line per task, Reconciliation row, `I-n` and `E-n`
 not carried, then `Unrequested`, `Settings`, `Rules gate` with one `rule …` line per project rule
 (every violating `file:line` on it), the count line and the `Sattva Chain` line.
 Its first line is `Decisions:`, then `Original goal: met | partially | not met` — the user's verbatim goal against the diff, independent of
@@ -111,21 +116,23 @@ If the numbers do not add up, fix the count, not the lines, and say so.
 
 Before calling the verifier read `${CLAUDE_SKILL_DIR}/references/JUDGE.md` (what it must not be talked into, the rules you enforce on its output, implementation notes, the cross-check of its lines).
 
-**Dispatch.** Verifier called → in the background `node "${CLAUDE_SKILL_DIR}/scripts/dispatch.mjs" verify --json --plan <plan> --base <ref>`, by `references/DISPATCH.md`; `noop` → nothing but its `notice`, if any. `verifier: not called` → no dispatch, no `Dispatch:` line, no `## Second opinion`.
+**Dispatch.** Verifier called → before it `node "${CLAUDE_SKILL_DIR}/scripts/in-turn.mjs" --start dispatch.mjs verify --json --plan <plan> --base <ref>`, after it the same command without `--start`, by `references/DISPATCH.md`; `noop` → nothing but its `notice`, if any. `verifier: not called` → no dispatch, no `Dispatch:` line, no `## Second opinion`.
 
 ## Step 4 — verdict
 
 Strict mode (L by default, or `--strict`) additionally requires: every task `ok` (no partial), build and tests pass
 (tests are required there unless `tests — no`), lint clean, no unfinished-work markers and no undocumented env
 variables in the changed files, Rules gate `pass`. Anything short of that is `wrong` or `not proven` as in Step 1.
+`cap: PASS-UNPROVEN` in `## Checks` (red tests that were red before the task, or files changed while the checks ran) → the verdict is never above PASS-UNPROVEN, in strict mode too; `unproven` is
+`not proven`, not a failed test, and `Open:` gets `not proven: tests — <cause>`.
 `Advisory:` and `Minor:` lines never change the verdict. Not findings: keys under `accepted findings:` (a row id there only while carried as `accepted`), ids on
 `Late: … (advisory)` (LOOP.md); a carried BLOCKED row counts as `BLOCKED`. An open `review <n> — critical` line of
 `## Sweep` is a FAIL; a `suggestion` is `Advisory` (SWEEP.md).
 
-- **PASS** — no `missing`, `wrong`, `unrequested`, `not proven`; `BLOCKED` = 0; `Weakened tests: none` (or each tied to a task); `Decisions: none`; `Settings: ok`; `Rules gate` not `fail`; `Architecture gate` not `fail`; `Security gate` not an unignored `fail`. `pending R<n>` rows never block PASS.
-- **PASS-UNPROVEN** — no `missing` / `wrong` / `unrequested`, `Settings: ok`, Rules gate not `fail`, but at least one
+- **PASS** — no `missing`, `wrong`, `unrequested`, `not proven`; `BLOCKED` = 0; no open `silent … — critical`; `Weakened tests: none` (or each tied to a task); `Decisions: none`; `Settings: ok`; `Rules gate` not `fail`; `Architecture gate` not `fail`; `Security gate` not an unignored `fail`. `pending R<n>` rows never block PASS. `full run — once`: only with a green full run.
+- **PASS-UNPROVEN** — no `missing` / `wrong` / `unrequested`, `Settings: ok`, Rules gate not `fail`, no open `silent … — critical`, but at least one
   `not proven` or `BLOCKED` row, or a `Weakened test` line no task asks for.
-- **FAIL** — anything else: a `missing`, `wrong` or `unrequested` line, a `Decision:` line, `Settings: violated`, `Rules gate: fail` (its files under `accepted violations:`, any line → pass, ACCEPT.md), `Architecture gate: fail`, an unignored `Security gate: fail`.
+- **FAIL** — anything else: a `missing`, `wrong` or `unrequested` line, a `Decision:` line, an open `silent … — critical` line (JUDGE.md, Plan silence), `Settings: violated`, `Rules gate: fail` (its files under `accepted violations:`, any line → pass, ACCEPT.md), `Architecture gate: fail`, an unignored `Security gate: fail`.
 
 ## Step 5 — record
 
@@ -169,7 +176,7 @@ Each run overwrites `verify.md` in its own commit; add files by path, never `-A`
 A verdict that leaves a decision ends with a menu, not with one command. Print the Final report and the summary first,
 then call AskUserQuestion once with the options of `references/AFTER-CHOICE.md` — read it before asking. FAIL (not after a
 `verifier: not called` run) → after the Step 5 commit run `node ${CLAUDE_SKILL_DIR}/scripts/collect.mjs <plan path> --history`, show
-it; `ceiling: reached` → the ceiling menu of `references/LOOP.md`, else `rules menu: on this FAIL` → its rules menu.
+it; `ceiling: reached` → the ceiling menu of `references/LOOP.md`, else `cause:` → `AFTER-CHOICE.md`, else `rules menu: on this FAIL` → its rules menu, else `stall: reached` → its § Not converging.
 
 **Context drift.** If the diff makes `docs/architecture.md`, `CLAUDE.md` or `.claude/rules` clearly stale, add a
 second question to the same AskUserQuestion call as `references/AFTER-CHOICE.md` says; the Final report line stays either way.
@@ -189,7 +196,9 @@ Waiting for you: <BLOCKED ids carried, waiting for a human> | none
 Late advisory: <k>
 Pending: <Row n → R<k>, I-n → R<k>> | none
 Debt: <k> open — <D<k> row id, …> (the plan's `## Debt`, after Step 5) | none
-Advisory: <a> · Minor: <m>
+Advisory: <a> (without the `Advisory: silent` lines, shown below) · Minor: <m>
+Plan silent: <critical | advisory — file:line — what, one line each> | none
+Declined to judge: <what — why, one line each> | none
 Sattva Chain: outcomes <covered>/<total>, constraints <covered>/<total>; BLOCKED rows <n>; unrequested <n>; rework signals: <none | list | not measurable>
 Open: <the not proven / BLOCKED / failed rows, one line each> | none
 Unconfirmed: <what could not be confirmed — looked in <where>, one line each | none>

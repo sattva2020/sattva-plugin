@@ -1,22 +1,17 @@
 // collect.mjs: the `security:` line after the record-only marker and the `second:` check key (plan verify-infra, Task 6).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { collect, findings, git } from '../skills/verify/scripts/collect.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const roots = [];
 after(() => roots.forEach((r) => { try { rmSync(r, { recursive: true, force: true }); } catch { /* Windows file locks */ } }));
 const OLD = 'docs/keystone/2026-12-01-x';
 const NEW = 'docs/sattva/2026-12-01-x';
 const ci = (root, ...a) => git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a);
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  ci(root, 'commit', '-q', '--no-verify', '-m', msg);
-  return git(root, 'rev-parse', 'HEAD');
-}
 const plan = '# Plan: x\n\nLevel: M · Mode: feature · Status: implementing\nSettings: tests — no\n\n## Tasks\n- [x] 1. a — files: `src/a.js`\n';
 const vmd = (gate) => `# Verify: x\nDate: 2026-12-02 · Base: abc1234 · Verdict: PASS\n## Checks\ncost: verify+fix n/a\n${gate ? `${gate}\n` : ''}## Report\n- Task 1 — ok — \`src/a.js:1\`\n`;
 
@@ -24,7 +19,7 @@ const vmd = (gate) => `# Verify: x\nDate: 2026-12-02 · Base: abc1234 · Verdict
 function repo(gate, { moved = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ks-cinfra-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x' }, 'start');
   commit(root, { [`${OLD}/plan.md`]: plan }, 'docs(plan)');
   commit(root, { 'src/a.js': '1\n' }, 'feat: a');
@@ -63,7 +58,7 @@ test('a moved task folder is not a change', () => {
 test('the gate line inside a report row is not an audit line', () => {
   const root = mkdtempSync(join(tmpdir(), 'ks-cinfra-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x' }, 'start');
   commit(root, { [`${OLD}/plan.md`]: plan }, 'docs(plan)');
   commit(root, { 'src/a.js': '1\n' }, 'feat: a');

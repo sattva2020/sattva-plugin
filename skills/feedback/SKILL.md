@@ -1,7 +1,7 @@
 ---
 name: feedback
-description: "Sattva: agent feedback — the summary of what agents said about the text of Sattva skills (all projects on this machine, repeated problems with counts), and the feedback judge that checks a task's self-reports against the traces of its work. `/sattva:feedback` = summary; `judge` with a plan path or `judge` (this session) = the judge on request; `auto` with a plan path = called by /sattva:verify on M/L, judges only when the signals call for it. Off by default (plugin option `feedback`). Use for 'feedback summary', 'what do agents find unclear in the skills', 'judge this task'."
-argument-hint: "[summary [--since X.Y.Z] | judge [<plan path>] | auto <plan path>]"
+description: "Sattva: agent feedback — the summary of what agents said about the text of Sattva skills (all projects on this machine, repeated problems with counts), and the feedback judge that checks a task's self-reports against the traces of its work. `/sattva:feedback` = summary; `judge` with a plan path or `judge` (this session) = the judge on request; `report` = the self-report of this session, on request; `auto` with a plan path = the judge on request, only when the signals call for it. Off by default (plugin option `feedback`). Use for 'feedback summary', 'what do agents find unclear in the skills', 'judge this task'."
+argument-hint: "[summary [--since X.Y.Z] | report | judge [<plan path>] | auto <plan path>]"
 allowed-tools: Read Glob Grep Agent AskUserQuestion Bash(node *feedback.mjs*) Bash(git *)
 model: sonnet
 ---
@@ -9,7 +9,7 @@ model: sonnet
 # Sattva · feedback — what agents say about the skill texts, and a judge that checks it
 
 The chain skills (start, intent, plan, check, implement, verify, fix, review) write a short self-report about the text of
-the skill they followed when the plugin option `feedback` is on. The reports sit in `~/.claude/sattva-feedback/<project>/feedback.jsonl`
+the skill they followed when the plugin option `feedback` is on and the owner asks for it (`/sattva:feedback report`) — never by themselves. The reports sit in `~/.claude/sattva-feedback/<project>/feedback.jsonl`
 on this machine and go nowhere else. This skill reads them. **The script does the counting, you carry out:** `scripts/feedback.mjs`
 (`summary`, `signals`, `add`) is mechanical and has no model; the only judgement here is the `sattva:feedback-judge` agent.
 Never edit a skill, the plan or a record: a finding is for the plugin's author to read.
@@ -28,6 +28,9 @@ later command in that fenced block; the sentence before it says whether the user
 Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+With a `Sattva: the orchestrator of this session is` line in the context, the `Next:` line is for that orchestrator,
+not for the user: the step it will send; an action only the owner may take goes on a line `владельцу: …` above it
+(`${CLAUDE_SKILL_DIR}/../sessions/references/ORCHESTRATOR.md` § 7).
 
 **Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
 menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
@@ -59,9 +62,10 @@ Read the arguments:
 - no arguments, or `summary [--since X.Y.Z]` → **summary**;
 - `judge <plan path>` → **judge by task**;
 - `judge` without a path → **judge by session**;
-- `auto <plan path>` → **auto** (called by `/sattva:verify` through the Skill tool on an M/L change).
+- `report` → **self-report on request**;
+- `auto <plan path>` → **auto** (on request; judges only when the signals call for it).
 
-**Off.** `judge` and `auto` need records to exist: while the context has no `Sattva feedback: on` line, answer with the
+**Off.** `report`, `judge` and `auto` need the option: while the context has no `Sattva feedback: on` line, answer with the
 single line `feedback is off — enable the plugin option "feedback"` and stop. `summary` always works (it
 reads what is already on disk). Do not read the environment yourself: with `SATTVA_FEEDBACK=on` the SessionStart hook
 prints that line anyway.
@@ -72,9 +76,16 @@ Run `node '${CLAUDE_SKILL_DIR}/scripts/feedback.mjs' summary [--since X.Y.Z]` an
 no suggested fixes (the author reads the table and decides). Rows under `Candidates — skill text (judge)` are the ones worth
 a look first; `Self-reports of unjudged tasks` are the agents' own words, not yet checked. `Coverage` says whether the reports
 were written at all: per chain skill, in how many sessions that started with feedback on it ran, and in how many of those its
-self-report exists — `missing` means the agent skipped the report, not that it had nothing to say. An error line → show it, stop.
+self-report exists — self-reports are written only on request (`report`), so `missing` mostly means nobody asked. An error line → show it, stop.
 In the Sattva repository the last line may be `Sattva feedback: <skill> has <n> skill-text findings of the judge to take — run /sattva:evolve skills <skill>`:
 show it as it is — it is a count, not a fix; the fix is proposed only by `/sattva:evolve skills`.
+
+## Self-report on request
+
+For each chain skill this conversation ran (start, intent, plan, check, implement, verify, fix, review), write its
+self-report by the instruction of the `Sattva feedback: on` block of the context — kinds, line format, rules and the
+`add` command, one `add` per skill, `--skill` = that skill. None ran → the single line `no chain skill ran in this
+session`. Print the lines `add` printed, then `Next: /sattva:feedback judge`.
 
 ## Judge by task / by session / auto
 
@@ -106,7 +117,7 @@ show it as it is — it is a count, not a fix; the fix is proposed only by `/sat
 
 ## What closes the answer
 
-- **Called by another skill** through the Skill tool (`auto`, or `judge` from verify): print the line(s) — `add`'s (with the
+- **Called by another skill** through the Skill tool (`auto` or `judge` from another skill): print the line(s) — `add`'s (with the
   offer line when present), `not needed` or `error` — and nothing else: no `Next:` and no menu, so the calling skill keeps the end of its own answer.
 - **Run directly by the user:** the line (or the summary), then the `Next:` line. After a summary: with the offer line,
   `Next: /sattva:evolve skills <skill>` from that line; otherwise `Next: /sattva:feedback judge <plan path>`

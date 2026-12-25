@@ -30,14 +30,16 @@ function repo(name) {
   writeFileSync(join(root, '.git/info/exclude'), '.claude/\n');
   return root;
 }
-const REST = { done: 0, doing: 0, waits: 0, rest: 1 };
+// the scale holds tasks only (user, 2026-12-12): a session whose task cannot be told is a chat counted as unknown
+const REST = [null, { n: 1, unknown: 1 }];
 // the session live, then archived with what the mod kept of the live answer (hooks/panel.tsx: null drops `last`)
 function liveThenArchived(root, s) {
   const run = (o) => panelData({ self: 'me', originCwd: root, sessions: [{ ...s, ...o }] }, { states: new Map(), sent: {}, ownerOf: () => null, cwd: root });
   const live = run({});
   assert.equal(live.rows[0].ready, true); // the case: it may be archived
   const found = live.looked[s.sessionId];
-  return { found, live: live.total, archived: run({ isArchived: true, ...(found ? { last: { tasks: found, at: s.lastActivityAt } } : {}) }).total };
+  const old = run({ isArchived: true, ...(found ? { last: { tasks: found, at: s.lastActivityAt } } : {}) });
+  return { found, live: [live.total, live.chats], archived: [old.total, old.chats] };
 }
 const child = (root, o) => ({ sessionId: 'c', parentSessionId: 'me', originCwd: root, sourceBranch: 'main', isRunning: false, createdAt: H(1), lastActivityAt: H(3), ...o });
 
@@ -56,8 +58,8 @@ test('a merged worktree session with nothing but a mass edit of tasks', () => {
   assert.deepEqual(liveThenArchived(root, child(root, { worktreePath: dir, branch: 'claude/w' })), { found: null, live: REST, archived: REST });
 });
 
-test('a session that worked on no task is done in both states', () => {
+test('a session that worked on no task is a known chat in both states', () => {
   const root = repo('none');
-  const done = { done: 1, doing: 0, waits: 0, rest: 0 };
+  const done = [null, { n: 1, unknown: 0 }]; // no task, and that is known: a chat, not unknown
   assert.deepEqual(liveThenArchived(root, child(root, { branch: 'main' })), { found: [], live: done, archived: done });
 });

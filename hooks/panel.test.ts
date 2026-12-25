@@ -115,12 +115,12 @@ test('own block: plan, checks, cost with this turn in it', RU, async ($, on) => 
   await $.session.start(START)
   await clock.settle()
   let t = await shown($)
-  expect(t).toContain('L · implementing')
-  expect(t).toContain('verify 🟡 PASS-UNPROVEN')
+  expect(t).toContain('L · в работе')
+  expect(t).toContain('verify 🟡 PASS-UNPROVEN — есть недоказанное')
   expect(t).toContain('check 18/18 = 100%')
   expect(t).toContain('security warn')
   expect(t).toContain('субсессий нет')
-  expect(w.runs).toBe(0) // no children: the script is not run
+  expect(w.runs).toBe(1) // no children, but a task folder: the script runs for the map (without a task folder it does not: test «roadmap without children»)
   await $.prompt.submit({ text: `/sattva:implement ${PLAN_FILE}` } as any)
   usd = 3.5
   await $.turn.complete(TURN)
@@ -145,13 +145,13 @@ test('own wait and the next command: every case, security first on L with threat
   const cases: [string, string, string | null, string | null, number?][] = [ // plan, verify.md, reason, button, plan mtime
     [planText('draft'), '', 'план ждёт Approve', 'plan'],
     [planText('implementing', all), 'Verdict: FAIL', null, 'fix'], // a fresh FAIL waits for the agent: fix verify
-    [planText('implementing', all), 'Verdict: FAIL', null, 'verify', 5], // the plan changed after the FAIL: verify again
-    [planText('implementing', all), 'Verdict: PASS-UNPROVEN', 'не доказано: нужен accept', 'verify', 5],
-    [planText('implementing', '- [x] 1. a\n- [ ] 2. b'), 'Verdict: FAIL', null, 'implement'],
-    [planText('verified', all, '\n## Release\n- [ ] R1. push\n- [ ] R2. zip\n'), '', 'шаги релиза: 2', 'implement'],
-    [planText('implementing', all), 'Verdict: PASS-UNPROVEN', 'не доказано: нужен accept', 'verify'],
+    [planText('implementing', all), 'Verdict: FAIL', null, 'Проверить работу', 5], // the plan changed after the FAIL: verify again
+    [planText('implementing', all), 'Verdict: PASS-UNPROVEN', 'не доказано: нужен accept', 'Подписать', 5],
+    [planText('implementing', '- [x] 1. a\n- [ ] 2. b'), 'Verdict: FAIL', null, 'Выполнить план'],
+    [planText('verified', all, '\n## Release\n- [ ] R1. push\n- [ ] R2. zip\n'), '', 'шаги релиза: 2', 'Сделать шаги выпуска'],
+    [planText('implementing', all), 'Verdict: PASS-UNPROVEN', 'не доказано: нужен accept', 'Подписать'],
     [planText('implementing', '- [x] 1. a\n- [ ] 2. b BLOCKED: db'), '', 'BLOCKED: 1', null],
-    [planText('implementing'), 'Verdict: PASS', null, 'implement'],
+    [planText('implementing'), 'Verdict: PASS', null, 'Выполнить план'],
     [planText('implementing', `${all}\n\n## Risks\nThreats:\n- x\n`), '', null, 'security'],
   ]
   for (const [plan, verify, why, button, planM] of cases) {
@@ -241,7 +241,7 @@ test('failure isolation: no app server, no process, no panes — the turn, the s
   await clock.settle()
   const t = await shown($)
   expect(t).toContain('нет данных о субсессиях')
-  expect(t).toContain('L · implementing')
+  expect(t).toContain('L · в работе')
   expect(w.runs).toBe(0)
   const ui = await $.ui.mount({ surface: 'desktop', ...BAND() })
   expect(await ui.find({ key: 'plan-bar' })).toBeDefined()
@@ -334,14 +334,17 @@ test('unknown row and the marks', RU, async ($, on) => {
   ])
 })
 
-test('button fills only; it is the only button', async ($, on) => {
+test('button runs the own step; it is the only button', async ($, on) => {
   const sent: string[] = []
   stub(on, bound(), [], sent)
   const w = world(on)
   const clock = mock.clock(on)
   const filled: string[] = []
+  const runs: string[] = []
   on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
   on('prompt.fill', ($: any, e: any) => { filled.push(e.text); return { isFilled: true } })
+  on('session.info', () => ({ value: { transcriptPath: '', platform: 'windows', state: { status: 'idle' } } }))
+  on('command.run', { command: 'sattva:implement' }, ($: any, e: any) => { runs.push(`/${e.command} ${e.args}`); return {} })
   family(w)
   await $.session.start(START)
   await clock.settle()
@@ -349,9 +352,12 @@ test('button fills only; it is the only button', async ($, on) => {
     const ui = await mountPane($, surface)
     expect((await ui.findAll({ type: 'Button' })).length).toBe(1)
     await ui.press({ key: 'panel-next' })
+    await clock.settle()
     await ui.unmount()
+    await clock.advance(10000) // past the gap in which a second press is not a second run
   }
-  expect(filled).toEqual(Array(4).fill(`/sattva:implement ${PLAN_FILE}`))
+  expect(runs).toEqual(Array(4).fill(`/sattva:implement ${PLAN_FILE}`))
+  expect(filled).toEqual([])
   expect(sent).toEqual([])
 })
 

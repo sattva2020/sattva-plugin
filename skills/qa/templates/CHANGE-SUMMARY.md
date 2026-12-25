@@ -41,6 +41,16 @@
 
 ---
 
+### Past failures
+
+[Failures this module already had, each with its source. Nothing found: one line, "none found — looked in …", no table.]
+
+| What went wrong | Expected now | Source                  |
+|-----------------|--------------|-------------------------|
+| [Failure]       | [Behaviour]  | [commit / note path]    |
+
+---
+
 ### Risks
 
 🔴 **Critical** (must verify):

@@ -22,7 +22,7 @@ export const bench = (store: Record<string, unknown>, o: any = {}) => {
     store: { get: async (k: string) => store[k], set: async (k: string, v: unknown) => { store[k] = v }, delete: async (k: string) => { delete store[k] } },
     state: { get: async (r: any) => ({ value: state[r.key] }), set: async (r: any, v: unknown) => { state[r.key] = v } },
     session: { id: async () => w.sid, surfaces: async () => ['desktop'], usage: async () => { if (w.ownFails) throw new Error('no usage'); return { context: {} } } },
-    fs: { exists: async (p: string) => p === 'docs/sattva' || p in files, list: async () => [{ name: '2026-10-12-reminders', kind: 'dir' }], stat: async () => ({ mtimeMs: 1 }), read: async (p: string) => files[p] },
+    fs: { exists: async (p: string) => (p === 'docs/sattva' ? !w.noSattva : p in files), list: async () => [{ name: '2026-10-12-reminders', kind: 'dir' }], stat: async () => ({ mtimeMs: 1 }), read: async (p: string) => files[p] },
     command: { register: async (c: any) => { w.commands.push(c.name) } },
     clock: {
       now: async () => w.now,

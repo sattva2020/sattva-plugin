@@ -51,6 +51,17 @@ Use functional, regression, edge-case, negative, security, and performance categ
 
 Describe checks as a checklist with priority labels (high / medium / low).
 
+Two kinds of checks are always there:
+
+- **Full path (high, at least one).** The user's path from start to end: from the user's first action (opening the screen, running
+  the command, sending the request) through every stage the change touches to the result they came for. One check walks it whole;
+  separate checks of its stages do not replace it. The change has no such path (an internal refactoring, a document) →
+  one line instead, `Full path: none — <reason>`.
+- **Past failures.** One check per row of "Past failures" in the change summary, with its commit or note. The behaviour no longer
+  exists, or the situation cannot be repeated by hand → one line with the reason under "Not testable manually" instead of a check.
+  The summary says none were found → repeat that line. An older summary has no such section → do Step 2a of
+  `${CLAUDE_SKILL_DIR}/references/CHANGE-SUMMARY.md` now and add the section to it.
+
 ## Step 6: Acceptance criteria from the plan
 
 When a plan exists, build the acceptance criteria from it: each clause of the plan's `Done means:` line becomes one criterion

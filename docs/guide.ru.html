@@ -176,7 +176,7 @@ footer{color:var(--faint);font-size:13px;padding:30px 0 50px;border-top:1px soli
 </div>
 <div class="detail" id="d5">
   <h3>5 · <code>/sattva:check &lt;intent&gt; &lt;план&gt;</code></h3>
-  <p>Порт aif-improve и +check плюс сверка с intent. Два агента в <b>чистых контекстах</b> (Opus): <code>sattva:analyzer</code> перечитывает код глубже планировщика, <code>sattva:validator</code> оставляет, правит или отбрасывает каждую находку. Валидатор обязателен.</p>
+  <p>Порт aif-improve и +check плюс сверка с intent. Два агента в <b>чистых контекстах</b> (анализатор — Opus, валидатор — Sonnet): <code>sattva:analyzer</code> перечитывает код глубже планировщика, <code>sattva:validator</code> оставляет, правит или отбрасывает каждую находку. Валидатор обязателен.</p>
   <ul><li><b>Feasibility sweep</b> по каждой задаче: версии библиотек, деплой и env, генерируемые файлы, privacy и экспорт данных, вычисления (часовые пояса, округления), платформы, устаревший текст плана, необратимые внешние действия.</li>
   <li>Группы находок: missing, improvements, dependency fixes, removals, out of scope, intent gaps, rule violations. Для каждого <code>I-n</code> — covered / partial / missing.</li></ul>
   <pre>I-1 covered — Task 2 · check: e2e chip visible
@@ -365,7 +365,7 @@ Written after plan: &lt;путь&gt;   (только для ретроспект
 
 <details class="skill"><summary><span class="pill core">порт</span><span class="name">/sattva:check</span><span class="what">Независимая проверка плана в чистых контекстах, до Approve.</span></summary><div class="body">
 <div class="tbl"><table><tr><th>Вызов</th><th>Что делает</th></tr>
-<tr><td><code>/sattva:check [intent] [план] [full]</code></td><td>Агент-анализатор и агент-валидатор в чистых контекстах (Opus). Feasibility sweep: версии библиотек, деплой и env, генерация, privacy, вычисления, платформы, устаревший текст, необратимые действия. Для каждого <code>I-n</code> — covered / partial / missing, строка <code>Coverage: a/b = N%</code>. План правится только после твоего ответа; код не правится никогда. Повторный прогон смотрит только изменения плана (<code>full</code> — всё), не больше трёх прогонов подряд; находка, сужающая intent, идёт в <code>/sattva:intent</code>.</td></tr></table></div>
+<tr><td><code>/sattva:check [intent] [план] [full]</code></td><td>Агент-анализатор и агент-валидатор в чистых контекстах (анализатор — Opus, валидатор — Sonnet). Feasibility sweep: версии библиотек, деплой и env, генерация, privacy, вычисления, платформы, устаревший текст, необратимые действия. Для каждого <code>I-n</code> — covered / partial / missing, строка <code>Coverage: a/b = N%</code>. План правится только после твоего ответа; код не правится никогда. Повторный прогон смотрит только изменения плана (<code>full</code> — всё), не больше трёх прогонов подряд; находка, сужающая intent, идёт в <code>/sattva:intent</code>.</td></tr></table></div>
 <h3>Как проверить, что сработал</h3>
 <ul><li>Отчёт по шаблону: группы находок, Summary (с Hidden/Adjusted by validator), строка на каждый I-n, <code>Notes</code>, <code>Coverage … verdict</code>.</li>
 <li>Покрытие: partial = 0.5; PASS при ≥ 90 %, без missing и нарушений правил.</li>

@@ -60,17 +60,22 @@ export function findJournal(address, { cwd = process.cwd(), session } = {}) {
   return null;
 }
 
-// The answer of an agent that ended its turn: the text blocks of the last group of `assistant` lines with one message.id.
+const isToolResult = (content) => Array.isArray(content) && content.some((b) => b.type === 'tool_result');
+// The answer of an agent that ended its turn: the message of the last SubagentHandback call of its last turn (Claude Code
+// takes the answer by that tool), or, without one, the text blocks of the last group of `assistant` lines with one message.id.
 // → { text } | { why }
 export function finalAnswer(journalPath) {
   let raw;
   try { raw = readFileSync(journalPath, 'utf8'); } catch { return { why: 'no journal' }; }
   const msgs = [];
+  let turn = 0; // where the last turn starts in msgs
   for (const l of raw.split('\n')) {
     if (!l.trim()) continue;
     let o;
     try { o = JSON.parse(l); } catch { continue; }
     if (o.type === 'assistant' && o.message) msgs.push(o);
+    // a new request (not a tool's result) starts a new turn: a resumed agent answers again
+    else if (o.type === 'user' && o.message && !isToolResult(o.message.content)) turn = msgs.length;
   }
   if (!msgs.length) return { why: 'no final answer (no reply)' };
   const id = msgs.at(-1).message.id;
@@ -78,6 +83,10 @@ export function finalAnswer(journalPath) {
   const blocks = group.flatMap((m) => (Array.isArray(m.message.content) ? m.message.content : []));
   const stop = group.map((m) => m.message.stop_reason).filter(Boolean).at(-1) || 'no stop_reason';
   if (group.some((m) => m.isApiErrorMessage)) return { why: 'api error' };
+  const handed = msgs.slice(turn).flatMap((m) => (Array.isArray(m.message.content) ? m.message.content : []))
+    .filter((b) => b.type === 'tool_use' && b.name === 'SubagentHandback').map((b) => b.input?.message)
+    .filter((t) => typeof t === 'string' && t.trim()).at(-1);
+  if (handed) return { text: handed };
   const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
   if (blocks.some((b) => b.type === 'tool_use')) return { why: 'no final answer (tool_use)' };
   if (!text.trim() || stop !== 'end_turn') return { why: `no final answer (${stop})` };

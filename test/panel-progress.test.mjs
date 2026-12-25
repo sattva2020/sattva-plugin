@@ -152,7 +152,7 @@ test('readTask: the copy of a folder — plan, verdict, trail; an odd name is no
   assert.deepEqual(trail, { intent: 'accepted', status: 'verified', done: 1, total: 2, verdict: 'PASS-UNPROVEN', stale: false, release: 1, steps: 2 });
   assert.deepEqual([plan.name, plan.path, plan.release, plan.verify, plan.fixedAfterFail], ['t', at('t'), ['R2'], true, false]);
   write(at('i', 'intent.md'), 'Status: draft\n');
-  assert.deepEqual(readTask(root, 'i'), { plan: { name: 'i', path: at('i'), intentOnly: true }, trail: { intent: 'draft', status: null, done: 0, total: 0, verdict: null, stale: false, release: 0, steps: 0 } });
+  assert.deepEqual(readTask(root, 'i'), { plan: { name: 'i', path: at('i'), intentOnly: true, signed: 'draft', pace: null }, trail: { intent: 'draft', status: null, done: 0, total: 0, verdict: null, stale: false, release: 0, steps: 0 } });
   for (const name of ['none', '../sattva/t', '.', '..', '-t', '']) assert.equal(readTask(root, name), null, name);
 });
 
@@ -208,13 +208,13 @@ test('units: a task, every line of the table', () => {
   assert.deepEqual(count({ ...live, facts: { c: F(pl({ status: 'draft', edited: true })) }, copies: { c: pl({ status: 'draft' }) } }), T(0, 0, 1));
   assert.deepEqual(count({ ...live, copies: { root: pl() }, states: { c: 'waiting' } }), T(0, 0, 1));
   // a live session that does nothing; every task ticked and the check failed is never done
-  assert.deepEqual(count({ ...live, copies: { root: pl() } }), T(0, 0, 0, 1));
-  assert.deepEqual(count({ ...live, copies: { root: pl({ open: 0, done: 2, verify: true, verdict: 'FAIL' }) } }), T(0, 0, 0, 1));
+  assert.deepEqual(count({ ...live, copies: { root: pl() } }), T(0, 0, 1)); // /sattva:implement: only the person can
+  assert.deepEqual(count({ ...live, copies: { root: pl({ open: 0, done: 2, verify: true, verdict: 'FAIL' }) } }), T(0, 0, 1)); // /sattva:fix
 });
 
 test('units: the task of this session', () => {
   const own = (plan, o = {}) => count({ sessions: [kid('x')], own: ['t'], copies: plan ? { here: plan } : {}, ...o });
-  const X = (...n) => { const t = T(...n); t.done += 1; return t; }; // the ready session `x` beside it
+  const X = (...n) => (n.some(Boolean) ? T(...n) : null); // the ready session `x` beside it is a chat, not a task (user, 2026-12-12)
   assert.deepEqual(own(null), X(0, 0, 0, 1));
   assert.deepEqual(own(pl(DONE)), X(1));
   assert.deepEqual(own(pl({ status: 'abandoned' })), X());
@@ -223,46 +223,49 @@ test('units: the task of this session', () => {
   const blocked = pl({ open: 0, blocked: 'db' });
   for (const p of [blocked, pl({ status: 'draft' }), pl({ verdict: 'PASS-UNPROVEN' }), INTENT]) assert.deepEqual(own(p, { states: { me: 'idle' } }), X(0, 0, 1));
   assert.deepEqual(own(pl(), { states: { me: 'waiting' } }), X(0, 0, 1));
-  for (const p of [pl(), pl({ status: 'approved' }), pl({ verdict: 'FAIL' })]) assert.deepEqual(own(p), X(0, 0, 0, 1));
+  for (const p of [pl(), pl({ status: 'approved' }), pl({ verdict: 'FAIL' })]) assert.deepEqual(own(p), X(0, 0, 1));
   assert.deepEqual(own(null, { own: ['../t', ''] }), X()); // not a folder name
   // without child sessions there is no count, whatever its own task is
   assert.equal(count({ sessions: [], own: ['t'], copies: { here: pl() } }), null);
 });
 
-test('a session without a task is a unit of its own, every line of the table', () => {
-  const one = (o, more = {}) => count({ sessions: [kid('c', o)], ...more });
-  assert.deepEqual(one({}, { states: { c: 'busy' } }), T(0, 1));
-  assert.deepEqual(one({}, { states: { c: 'waiting' } }), T(0, 0, 1));
-  assert.deepEqual(one({}, { facts: { c: { ...READY, dirty: true, files: ['a'] } } }), T(0, 0, 1));
-  assert.deepEqual(one({}), T(1)); // may be archived
-  assert.deepEqual(one({ isRunning: true }), T(0, 0, 0, 1)); // state unknown
-  assert.deepEqual(one({}, { deps: { factsOf: () => { throw new Error('git'); } } }), T(0, 0, 0, 1));
+test('a session without a task is no task: not in the scale, one line of chats (user, 2026-12-12)', () => {
+  const one = (o, more = {}) => data({ sessions: [kid('c', o)], ...more });
+  const chats = (r) => [r.total, r.chats];
+  for (const [o, more] of [[{}, { states: { c: 'busy' } }], [{}, { states: { c: 'waiting' } }], [{}, { facts: { c: { ...READY, dirty: true, files: ['a'] } } }], [{}, {}], [{ isRunning: true }, {}]]) {
+    assert.deepEqual(chats(one(o, more)), [null, { n: 1, unknown: 0 }], JSON.stringify([o, more]));
+  }
+  // the git facts failed, but the question about its tasks was answered: a known chat
+  assert.deepEqual(chats(one({}, { deps: { factsOf: () => { throw new Error('git'); } } })), [null, { n: 1, unknown: 0 }]);
   const many = Array.from({ length: FACTS_MAX + 2 }, (_, i) => kid(`k${i}`));
-  assert.deepEqual(count({ sessions: many }), T(FACTS_MAX, 0, 0, 2));
+  assert.deepEqual(chats(data({ sessions: many })), [null, { n: FACTS_MAX + 2, unknown: 0 }]);
   let n = 0;
   const late = { now: () => n, factsOf: () => { n = BUDGET_MS; return READY; }, tasksOf: () => assert.fail('no time') };
   const r = data({ sessions: [kid('c'), kid('d'), gone('a')], deps: late });
-  assert.deepEqual([r.total, r.looked], [T(0, 0, 0, 3), {}]); // ready but not looked up: a doubt, never done (user, 2026-12-11)
-  // archived: no task → done; cannot be told → unknown
+  assert.deepEqual([r.total, r.chats, r.looked], [null, { n: 2, unknown: 2 }, {}]); // not looked up: cannot be told, never "no task"
+  // archived: no task → a chat; cannot be told → a chat that is counted as unknown
   const a = (o, answer) => data({ sessions: [gone('a', o)], tasks: { a: answer } });
-  assert.deepEqual([a({}, []).total, a({}, []).looked], [T(1), { a: [] }]);
-  assert.deepEqual([a({}, null).total, a({}, null).looked], [T(0, 0, 0, 1), { a: 'unknown' }]);
+  assert.deepEqual([a({}, []).total, a({}, []).chats, a({}, []).looked], [null, { n: 1, unknown: 0 }, { a: [] }]);
+  assert.deepEqual([a({}, null).total, a({}, null).chats, a({}, null).looked], [null, { n: 1, unknown: 1 }, { a: 'unknown' }]);
 });
 
 test('the memory between refreshes: tasks and last', () => {
   const a = (o, answer = null, more = {}) => data({ sessions: [gone('a', o)], tasks: { a: answer }, ...more });
   const never = { deps: { tasksOf: () => assert.fail('looked up again') } };
-  assert.deepEqual([a({ tasks: 'unknown' }, null, never).total, a({ tasks: 'unknown' }, null, never).looked], [T(0, 0, 0, 1), {}]);
-  assert.deepEqual(a({ tasks: [] }, null, never).total, T(1));
+  const C = (r) => [r.total, r.chats]; // chats without a task are no task (user, 2026-12-12)
+  const NONE = [null, { n: 1, unknown: 0 }];
+  const UNKNOWN = [null, { n: 1, unknown: 1 }];
+  assert.deepEqual([...C(a({ tasks: 'unknown' }, null, never)), a({ tasks: 'unknown' }, null, never).looked], [...UNKNOWN, {}]);
+  assert.deepEqual(C(a({ tasks: [] }, null, never)), NONE);
   assert.deepEqual(a({ tasks: ['t'] }, null, { ...never, copies: { root: pl(DONE) } }).total, T(1));
   assert.equal(a({ tasks: false }, null, never).total, null); // another repository
   // what it was when live holds while it did nothing since
   const last = { tasks: [], at: H(2) };
-  assert.deepEqual([a({ last }).total, a({ last }).looked], [T(1), { a: [] }]);
-  assert.deepEqual(a({ last: { ...last, at: H(1) } }).total, T(0, 0, 0, 1));
+  assert.deepEqual([...C(a({ last })), a({ last }).looked], [...NONE, { a: [] }]);
+  assert.deepEqual(C(a({ last: { ...last, at: H(1) } })), UNKNOWN);
   assert.deepEqual(a({ last: { tasks: ['t'], at: H(2) } }, null, { copies: { root: pl(DONE) } }).looked, { a: ['t'] });
   // not final without the creation time: asked again next time
-  assert.deepEqual([a({ last, createdAt: undefined }).total, a({ last, createdAt: undefined }).looked], [T(1), {}]);
+  assert.deepEqual([...C(a({ last, createdAt: undefined })), a({ last, createdAt: undefined }).looked], [...NONE, {}]);
   assert.deepEqual(a({ createdAt: undefined }).looked, {});
   // a live session's answer comes back as it is
   for (const answer of [['t'], [], null]) assert.deepEqual(data({ sessions: [kid('c')], tasks: { c: answer } }).looked, { c: answer });
@@ -277,7 +280,7 @@ test('one task, two sessions: one unit', () => {
   assert.deepEqual(count({ sessions: [kid('c'), gone('a')], tasks: { c: ['t'], a: ['t'] }, copies: { root: pl(DONE) } }), T(1));
   // two tasks of one session are two units
   const u = pl({ ...DONE, name: 'u', path: at('u') });
-  assert.deepEqual(count({ sessions: [kid('c')], tasks: { c: ['t', 'u'] }, copies: { root: [pl(), u] } }), T(1, 0, 0, 1));
+  assert.deepEqual(count({ sessions: [kid('c')], tasks: { c: ['t', 'u'] }, copies: { root: [pl(), u] } }), T(1, 0, 1));
 });
 
 test('which copy tells the state', () => {
@@ -306,7 +309,7 @@ test('family: every level, also below an archived parent; side chats and other r
     kid('boss', { parentSessionId: undefined }), kid('sibling', { parentSessionId: 'boss' }),
   ];
   const r = data({ sessions: tree });
-  assert.deepEqual(r.total, T(6)); // c, grand, a, below, deep, inchat
+  assert.deepEqual([r.total, r.chats], [null, { n: 4, unknown: 0 }]); // c, grand, below, inchat: chats, no task; a and deep are archived: the archive, not the chats
   assert.deepEqual(r.rows.map((x) => x.id), ['c', 'chat']); // rows: direct live ones, as before
   assert.deepEqual(Object.keys(r.looked).sort(), ['a', 'below', 'c', 'chat', 'deep', 'grand', 'inchat']);
   assert.equal(count({ sessions: [kid('chat', { sideChat: true })] }), null);
@@ -317,7 +320,7 @@ test('family: every level, also below an archived parent; side chats and other r
   const repoOf = (dir) => (/other/.test(dir) ? '/other/.git' : '/r/.git');
   const far = { originCwd: '/other/.claude/worktrees/x' };
   const f = data({ sessions: [kid('c'), kid('l', far), gone('o', far), kid('g', { ...far, parentSessionId: 'c' })], deps: { repoOf } });
-  assert.deepEqual([f.total, f.looked, f.rows.map((x) => x.id)], [T(1), { c: [], o: false }, ['c']]);
+  assert.deepEqual([f.total, f.chats, f.looked, f.rows.map((x) => x.id)], [null, { n: 1, unknown: 0 }, { c: [], o: false }, ['c']]); // the other repository's sessions are no chats of this family
 });
 
 test('a row has the trail of its task, a merged one too; never of a shared folder', () => {
@@ -338,7 +341,17 @@ test('a row has the trail of its task, a merged one too; never of a shared folde
 });
 
 // ---- archiving, on a real repository
-const real = (root, sessions, o = {}) => panelData({ self: 'me', originCwd: root, sessions, ...o }, { states: new Map(), sent: {}, ownerOf: () => null, cwd: root });
+// the real clock and git: one run may be short (no time, a first failure of git); runs share one cache, as the CLI does, until
+// nothing is waited for. A test that means a short run calls panelData itself.
+const real = (root, sessions, o = {}) => {
+  const cache = { memos: {}, whole: null };
+  let d;
+  for (let i = 0; i < 5; i += 1) {
+    d = panelData({ self: 'me', originCwd: root, sessions, ...o }, { cache, states: new Map(), sent: {}, ownerOf: () => null, cwd: root });
+    if (!d.pending) return d;
+  }
+  throw new Error('panelData: pending is still ' + d.pending + ' after 5 runs with one cache; the count of this test was never whole');
+};
 
 test('archive: a finished task stays done, with and without its folder; a given up one is not counted', () => {
   const root = repo();
@@ -348,7 +361,7 @@ test('archive: a finished task stays done, with and without its folder; a given 
     failed: planText('implementing', ticks), again: planText('verified', ticks),
   };
   commit(root, 1, Object.fromEntries(Object.keys(plans).map((n) => [at(n), planText('approved', '- [ ] 1. a')])));
-  const want = { done: T(1), open: T(0, 0, 0, 1), steps: T(0, 0, 1), failed: T(0, 0, 0, 1), again: T(1), idea: T(0, 0, 1) };
+  const want = { done: T(1), open: T(0, 0, 1), steps: T(0, 0, 1), failed: T(0, 0, 1), again: T(1), idea: T(0, 0, 1) };
   const s = {};
   for (const name of [...Object.keys(plans), 'idea']) {
     const dir = worktree(root, 2, name);
@@ -362,7 +375,7 @@ test('archive: a finished task stays done, with and without its folder; a given 
   const seen = (o) => Object.fromEntries(Object.keys(s).map((n) => [n, total(n, o)]));
   // main says `approved`, the branches are not merged: live, archived, and archived with the folder gone
   const given = { done: T(1), open: null, steps: null, failed: null, again: T(1), idea: null }; // not finished, nobody works on it
-  assert.deepEqual(seen({}), want);
+  assert.deepEqual(seen({}), { ...want, steps: T(0, 0, 0, 1) }); // live, verified, not merged, clean: ready to merge
   assert.deepEqual(seen(gone), given);
   for (const n of Object.keys(s)) git(root, 5, 'worktree', 'remove', '--force', s[n].worktreePath);
   assert.deepEqual(seen(gone), given);
@@ -384,13 +397,14 @@ test('archive: a session without a task; no time for the branch', () => {
   const dir = worktree(root, 1, 'look', 'claude/named-otherwise');
   const s = { sessionId: 'c', parentSessionId: 'me', originCwd: root, worktreePath: dir, branch: 'claude/named-otherwise', sourceBranch: 'main', isRunning: false, createdAt: H(1), lastActivityAt: H(2) };
   const live = real(root, [s]);
-  assert.deepEqual([live.total, live.looked], [T(1), { c: [] }]);
+  const C = (r) => [r.total, r.chats]; // no task: a chat (user, 2026-12-12)
+  assert.deepEqual([...C(live), live.looked], [null, { n: 1, unknown: 0 }, { c: [] }]);
   git(root, 3, 'worktree', 'remove', '--force', dir);
   const old = { ...s, isArchived: true, branch: undefined };
   const last = { tasks: live.looked.c, at: s.lastActivityAt };
-  assert.deepEqual(real(root, [{ ...old, last }]).total, T(1));
-  assert.deepEqual(real(root, [{ ...old, last: { ...last, at: H(1) } }]).total, T(0, 0, 0, 1));
-  assert.deepEqual(real(root, [old]).total, T(0, 0, 0, 1));
+  assert.deepEqual(C(real(root, [{ ...old, last }])), [null, { n: 1, unknown: 0 }]);
+  assert.deepEqual(C(real(root, [{ ...old, last: { ...last, at: H(1) } }])), [null, { n: 1, unknown: 1 }]);
+  assert.deepEqual(C(real(root, [old])), [null, { n: 1, unknown: 1 }]);
   // the time ends between finding the task and reading its branch
   let n = 0;
   const deps = { now: () => n, tasksOf: () => { n = BUDGET_MS; return ['t']; } };
@@ -438,7 +452,7 @@ test('roadmap: ticked milestones, the ones a task has started, struck-out ones l
   writeFileSync(join(other, 'docs/sattva/d/intent.md'), intent('M-4'));
   assert.deepEqual(roadmapOf(root, [join(other, 'docs/sattva/d'), join(other, 'none')]), { done: 2, doing: 2, total: 5 });
   // also without child sessions, and through them
-  assert.deepEqual(data({ sessions: [], deps: { cwd: root } }), { rows: [], total: null, roadmap: { done: 2, doing: 1, total: 5 }, looked: {} });
+  assert.deepEqual(data({ sessions: [], deps: { cwd: root } }), { rows: [], total: null, roadmap: { done: 2, doing: 1, total: 5 }, looked: {}, map: null });
   const child = kid('c', { originCwd: other });
   assert.deepEqual(data({ sessions: [child], facts: { c: F({ ...INTENT, name: 'd', path: at('d') }) }, deps: { cwd: root } }).roadmap, { done: 2, doing: 2, total: 5 });
 });

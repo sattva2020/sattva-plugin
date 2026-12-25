@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   buildArgv, resolveExecutable, isShellWrapper, launchSpec, resolvePhase, buildPrompt, dispatch, PHASES, BUILTIN_AGENTS, MAX_TIMEOUT_MS,
 } from '../skills/verify/scripts/dispatch.mjs';
+import { commitAll, initRepo } from './git-copies.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'skills', 'verify', 'scripts', 'dispatch.mjs');
@@ -35,13 +36,11 @@ const FAKE = agent('fake-agent.mjs', FAKE_SRC);
 // a git repo with a plan + intent
 function repo(config) {
   const dir = tmp();
-  git(dir, 'init', '-q', '-b', 'main');
-  put(dir, {
+  initRepo(dir, '-b', 'main');
+  commitAll(dir, {
     'docs/sattva/x/plan.md': '# Plan\n- [ ] 1. thing\n',
     'docs/sattva/x/intent.md': '# Intent\n- I-1 thing\n',
-  });
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-qm', 'seed');
+  }, 'seed');
   if (config) conf(dir, config);
   return dir;
 }

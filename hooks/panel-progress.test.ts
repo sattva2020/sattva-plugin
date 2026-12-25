@@ -87,7 +87,7 @@ test('the family goes below an archived child', async () => {
 test('roadmap without children runs the script', async () => {
   reset()
   const none = { list: 'No other sessions found.', rows: [] }
-  let b = bench({}, none)
+  let b = bench({}, { ...none, noSattva: true }) // no children, no roadmap, no task folder: the script is not run
   await b.start()
   expect([b.w.runs, (b.state.panel as any).total, (b.state.panel as any).roadmap]).toEqual([0, null, null])
   files['docs/roadmap.md'] = '# Roadmap'
@@ -149,7 +149,7 @@ const color = (d: any, text: string) => d.texts.find((x: any) => x.text === text
 test('the overall bar is the first block, the roadmap the second; all four numbers in words, zeros too', async ($, on) => {
   world(on)
   const d = await draw($, DATA)
-  expect(d.t.slice(0, 7)).toEqual(['Готово 3 из 7', '██████████▓▓▓▓▓▓▓▒▒▒▒░░░', WORDS, 'Дорожная карта: готово 2 из 9', '█████▓▓▓▓▓▓░░░░░░░░░░░░░', 'в работе 2', 'Ждут вас'])
+  expect(d.t.slice(0, 7)).toEqual(['Готово 3 из 7 · задачи этой сессии', '██████████▓▓▓▓▓▓▓▒▒▒▒░░░', WORDS, 'Дорожная карта: готово 2 из 9', '█████▓▓▓▓▓▓░░░░░░░░░░░░░', 'в работе 2', 'Ждут вас'])
   // the numbers wrap in a narrow panel instead of being cut
   expect(d.texts[2].props.wrap).toBe('wrap')
   const zero = await draw($, { ...DATA, total: { done: 0, doing: 0, waits: 0, rest: 1 } })
@@ -160,21 +160,21 @@ test('the overall bar is the first block, the roadmap the second; all four numbe
   expect((await draw($, { ...DATA, total: null, roadmap: null })).t[0]).toBe('Ждут вас')
   // stale: the bars stay first, the mark follows
   const stale = await draw($, { ...DATA, stale: true })
-  expect([stale.t[0], stale.t[3], stale.t[6].startsWith('устарело'), stale.t[7]]).toEqual(['Готово 3 из 7', 'Дорожная карта: готово 2 из 9', true, 'Ждут вас'])
+  expect([stale.t[0], stale.t[3], stale.t[6].startsWith('устарело'), stale.t[7]]).toEqual(['Готово 3 из 7 · задачи этой сессии', 'Дорожная карта: готово 2 из 9', true, 'Ждут вас'])
 })
 
 test('the stage trail of this session and of a child session', async ($, on) => {
   world(on)
   const d = await draw($, DATA)
   const plan = d.t.slice(d.t.indexOf('План') + 1, d.t.indexOf('Проверки'))
-  expect(plan).toEqual(['L · implementing · BLOCKED 1', LINE])
+  expect(plan).toEqual(['L · в работе · BLOCKED 1', LINE])
   expect(d.t.slice(d.t.indexOf('Субсессии') + 1, d.t.indexOf('План'))).toEqual(['🔄 работает · Kid', `  ${LINE}`])
   const line = d.texts.find((x: any) => x.text === `  ${LINE}`)
   expect([line.props.wrap, line.props.color]).toEqual(['wrap', undefined])
 
   const bad = await draw($, { ...DATA, rows: [{ ...CHILD, trail: FAILED }, { ...CHILD, id: 'b', title: 'Bare', trail: null }, { ...CHILD, id: 'c', title: 'Gone', trail: { ...TRAIL, status: 'abandoned' } }], own: { ...OWN, trail: FAILED } })
   const failed = '✓ план → ✓ код 7/7 → ✗ проверка не пройдена'
-  expect(bad.t.slice(bad.t.indexOf('План') + 1, bad.t.indexOf('Проверки'))).toEqual(['L · implementing · BLOCKED 1', failed, 'проверка не пройдена'])
+  expect(bad.t.slice(bad.t.indexOf('План') + 1, bad.t.indexOf('Проверки'))).toEqual(['L · в работе · BLOCKED 1', failed, 'проверка не пройдена'])
   expect([color(bad, 'проверка не пройдена'), color(bad, `  ${failed}`)]).toEqual(['error', 'error'])
   expect(bad.t.slice(bad.t.indexOf('Субсессии') + 1, bad.t.indexOf('План'))).toEqual(['🔄 работает · Kid', `  ${failed}`, '🔄 работает · Bare', '🔄 работает · Gone'])
 })
@@ -216,7 +216,7 @@ test('data kept by an earlier version of the plugin is drawn without the new blo
   const old = { rows: [{ ...child, stage: 'implementing', done: 1, total: 3 }], own, at: 0, stale: false }
   for (const surface of ['desktop', 'terminal']) {
     const d = await draw($, old, surface)
-    expect([d.total, d.roadmap, d.svgs.length, d.t.includes('🔄 работает · Kid'), d.t.includes('L · implementing · BLOCKED 1')]).toEqual([false, false, 0, true, true])
+    expect([d.total, d.roadmap, d.svgs.length, d.t.includes('🔄 работает · Kid'), d.t.includes('L · в работе · BLOCKED 1')]).toEqual([false, false, 0, true, true])
   }
   expect((await draw($, old, 'desktop', 'widget')).t).toEqual(['⏳ 0 · 🔄 1'])
 })

@@ -5,7 +5,10 @@
 // The lock is the file ~/.sattva-test.lock (home, not the temp dir: temp dirs differ between sessions) holding only
 // {"pid","since"} — no path, no project name. Env: SATTVA_TEST_WAIT_MS (wait, default 30 min), SATTVA_TEST_LOCK_FILE
 // (another file, for tests), SATTVA_TEST_LOCK_HELD=<pid> (nested run: the owner's pid, the lock is not taken twice).
-import { readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+// Beside it, the folder <lock file>.d holds one <pid>.json per process that runs or waits: {"since","session"} where
+// session is the app's id of the session (CLAUDE_CODE_HOST_SESSION_ID) or null — no path, no name, no project. The side
+// panel reads it (readQueue). It is only a note: a failure to write it never touches the run.
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,11 +38,53 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-function stale(l) {
+export function stale(l) {
   if (l.unreadable) return l.ageMs > UNREADABLE_MS;
   if (!alive(l.pid)) return true;
   const t = Date.parse(l.since);
   return !Number.isFinite(t) || Date.now() - t > MAX_AGE_MS;
+}
+
+export const queueDir = (env = process.env) => `${lockPath(env)}.d`;
+const SESSION = /^local_[\w-]+$/;
+const sessionOf = (v) => (typeof v === 'string' && SESSION.test(v) ? v : null);
+const old = (since) => { const t = Date.parse(since); return !Number.isFinite(t) || Date.now() - t > MAX_AGE_MS; };
+
+// since null: the file is half written (or not ours), it is left alone and not counted
+function records(env) {
+  const dir = queueDir(env);
+  let names = [];
+  try { names = readdirSync(dir); } catch { return []; }
+  return names.flatMap((n) => {
+    const pid = Number(n.match(/^(\d+)\.json$/)?.[1]);
+    if (!pid) return [];
+    const file = join(dir, n);
+    try {
+      const o = JSON.parse(readFileSync(file, 'utf8'));
+      return [{ pid, file, since: typeof o.since === 'string' ? o.since : null, session: sessionOf(o.session) }];
+    } catch { return [{ pid, file, since: null, session: null }]; }
+  });
+}
+const drop = (file) => { try { unlinkSync(file); } catch { /* gone already, or a folder that cannot be made */ } };
+function note(env, since) {
+  try {
+    mkdirSync(queueDir(env), { recursive: true });
+    for (const r of records(env)) if (!alive(r.pid) || (r.since !== null && old(r.since))) drop(r.file);
+    writeFileSync(join(queueDir(env), `${process.pid}.json`), JSON.stringify({ since, session: sessionOf(env.CLAUDE_CODE_HOST_SESSION_ID) }));
+  } catch { /* a note for the panel only */ }
+}
+const unnote = (env) => drop(join(queueDir(env), `${process.pid}.json`));
+
+// → { run: { since, session } | null, queue: [{ since, session }] }: who holds the lock and who waits, oldest first
+export function readQueue(env = process.env) {
+  const l = readLock(env);
+  if (!l) return { run: null, queue: [] };
+  const owner = !l.unreadable && !stale(l) ? l : null;
+  const all = records(env).filter((r) => r.since !== null && !old(r.since) && alive(r.pid));
+  return {
+    run: owner ? { since: owner.since, session: all.find((r) => r.pid === owner.pid)?.session ?? null } : null,
+    queue: all.filter((r) => r.pid !== owner?.pid).sort((a, b) => Date.parse(a.since) - Date.parse(b.since)).map(({ since, session }) => ({ since, session })),
+  };
 }
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -51,13 +96,16 @@ export function acquire({ env = process.env, waitMs, log = (m) => process.stderr
   const end = Date.now() + limit;
   let told = false;
   for (;;) {
-    const body = JSON.stringify({ pid: process.pid, since: new Date().toISOString() });
+    const now = new Date().toISOString();
+    const body = JSON.stringify({ pid: process.pid, since: now });
     try {
       writeFileSync(file, body, { flag: 'wx' });
+      note(env, now);
       let released = false;
       const release = () => {
         if (released) return;
         released = true;
+        unnote(env);
         const l = readLock(env);
         if (l && l.pid === process.pid) { try { unlinkSync(file); } catch { /* gone */ } }
       };
@@ -76,9 +124,11 @@ export function acquire({ env = process.env, waitMs, log = (m) => process.stderr
     if (env.SATTVA_TEST_LOCK_HELD && Number(env.SATTVA_TEST_LOCK_HELD) === l.pid) {
       return { ok: true, release() {}, nested: true };
     }
-    if (Date.now() >= end) return { ok: false, pid: l.pid ?? 'unknown', since: l.since ?? 'unknown' };
+    if (Date.now() >= end) { unnote(env); return { ok: false, pid: l.pid ?? 'unknown', since: l.since ?? 'unknown' }; }
     if (!told) {
       told = true;
+      note(env, now);
+      process.on('exit', () => unnote(env));
       log(`sattva: waiting for the test run of pid ${l.pid ?? 'unknown'} (since ${l.since ?? 'unknown'}), at most ${Math.round(limit / 60000)} min`);
     }
     sleep(Math.min(1000, Math.max(50, end - Date.now())));
@@ -98,7 +148,7 @@ function main(argv) {
   try {
     const cmd = argv[0] === 'node' ? process.execPath : argv[0];
     const held = lock.nested ? process.env.SATTVA_TEST_LOCK_HELD : String(process.pid);
-    const r = spawnSync(cmd, argv.slice(1), { stdio: 'inherit', shell: false, env: { ...process.env, SATTVA_TEST_LOCK_HELD: held } });
+    const r = spawnSync(cmd, argv.slice(1), { stdio: 'inherit', shell: false, windowsHide: true, env: { ...process.env, SATTVA_TEST_LOCK_HELD: held } });
     if (r.error) {
       process.stderr.write(`sattva: cannot start the command (${r.error.code || 'error'})\n`);
       return 1;

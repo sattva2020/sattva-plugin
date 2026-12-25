@@ -42,14 +42,18 @@ export const STAGE_MODEL: Readonly<Record<string, Level>> = {
 // Subagents the chain launches by name; `Explore` is the built-in search agent (reading, never judging).
 export const AGENT_MODEL: Readonly<Record<string, Model>> = {
   'sattva:analyzer': 'opus',
-  'sattva:validator': 'opus',
+  'sattva:validator': 'sonnet',
   'sattva:review-validator': 'opus',
+  'sattva:fix-reader': 'sonnet',
   'sattva:verifier': 'opus',
-  'sattva:feedback-judge': 'opus',
+  'sattva:feedback-judge': 'sonnet',
   Explore: 'haiku',
 }
 
 const RANK: Readonly<Record<Level, number>> = { sonnet: 1, opus: 2 }
+
+// Stages that bring the level back to sonnet when they start at the top level (intent 2026-12-21 I-1).
+const DOWN: ReadonlySet<string> = new Set(['implement', 'fix-verify'])
 
 // A `/sattva:<skill> <args>` prompt; `[a-z-]+` keeps `qa-check` whole.
 const PROMPT = /^\s*\/sattva:([a-z-]+)(?:\s+([\s\S]*))?$/
@@ -95,12 +99,14 @@ export function stageOfRead(path: unknown, root: unknown, active?: string): stri
   return refine(m[1]!, undefined, active)
 }
 
-// The level after a stage starts. `nested` = another stage is active (verify calling security): it never raises.
+// The level after a stage starts. `nested` = another stage is active: it never changes the level; implement and fix-verify
+// at the top level bring it back to sonnet (intent 2026-12-21 I-1).
 export function nextLevel(level: Level | undefined, stage: string | undefined, nested = false): Level | undefined {
   const want = stage ? STAGE_MODEL[stage] : undefined
   if (!want) return level
   if (!level) return want
   if (nested) return level
+  if (DOWN.has(stage!)) return want
   return RANK[want] > RANK[level] ? want : level
 }
 
@@ -110,13 +116,16 @@ export type Decision = {
   pinned?: boolean // the person chose a model in the picker
   level?: Level
   orchestrator?: boolean
+  driver?: boolean // the session drives an agent or rush chain
 }
 
-// The model for the main session's next step, or undefined to leave it alone (I-9, I-10, I-8).
+// The model for the main session's next step, or undefined to leave it alone (I-9, I-10, I-8). An orchestrator and a chain
+// driver run on sonnet with or without the option (intent 2026-12-21 orchestrator-spend I-3, I-12).
 export function decideModel(d: Decision): Level | undefined {
-  if (!d.economy || d.off || d.pinned) return undefined
-  if (d.level) return d.level
-  return d.orchestrator ? 'sonnet' : undefined
+  if (d.off || d.pinned) return undefined
+  if (d.orchestrator || d.driver) return 'sonnet'
+  if (!d.economy) return undefined
+  return d.level
 }
 
 // The picker check of one main-loop step (I-8): `$.session.model()` is always the person's choice (engine 2.1.345, measured
@@ -129,11 +138,50 @@ export function pickerCheck(seen: string | undefined, now: string): { pin: boole
   return { pin: seen !== undefined, seen: now }
 }
 
+// The family of the picker's model when the step runs on another one (what the band and `status` name, intent 2026-12-21 I-4);
+// '' when they match or when the picker's string names no known family (`default`, empty): the band does not claim it.
+export function pickerShown(step: string | undefined, now: unknown): string {
+  const m = typeof now === 'string' ? /(opus|sonnet|haiku|fable)/i.exec(now) : null
+  const family = m ? m[1]!.toLowerCase() : ''
+  return step && family && family !== step ? family : ''
+}
+
 // The orchestrator is a session that started Sattva stages: it ran /sattva:sessions, or its start_session child begins with /sattva:.
 export function isOrchestratorCall(tool: unknown, input: unknown): boolean {
   if (typeof tool !== 'string' || !/__start_session$/.test(tool)) return false
   const p = (input as { prompt?: unknown } | null | undefined)?.prompt
   return typeof p === 'string' && /^\s*\/sattva:/.test(p)
+}
+
+// A typed `/sattva:start … --agent`, or the same through the Skill tool: this session drives the chain from here on.
+export function isAgentStart(text: unknown): boolean {
+  return typeof text === 'string' && /^\s*\/sattva:start\b[^\n]*\s--agent\b/.test(text)
+}
+
+export function isAgentStartSkill(skill: unknown, args: unknown): boolean {
+  return skill === 'sattva:start' && typeof args === 'string' && /(^|\s)--agent\b/.test(args)
+}
+
+// The app's note about side sessions is a prompt that starts with its tag, after the system reminders the app puts in
+// front of it; a tag quoted in a report, a summary or a paste is not the event. hooks/sessions-event.mjs has the same test.
+function isSideEvent(text: string): boolean {
+  let t = text.trimStart()
+  while (t.startsWith('<system-reminder>')) {
+    const end = t.indexOf('</system-reminder>')
+    if (end < 0) return false
+    t = t.slice(end + '</system-reminder>'.length).trimStart()
+  }
+  return t.startsWith('<side-sessions-event>')
+}
+
+// A prompt that only an orchestrator gets: the app's note about side sessions, or a typed /sattva:sessions.
+export function isOrchSignal(text: unknown): boolean {
+  return typeof text === 'string' && (isSideEvent(text) || /^\s*\/sattva:sessions\b/.test(text))
+}
+
+// The driver of a `Pace: rush` chain has no `--agent` start: its first stage marks it.
+export function isRushSpawn(subagentType: unknown, prompt: unknown): boolean {
+  return subagentType === 'general-purpose' && typeof prompt === 'string' && RUSH.test(prompt)
 }
 
 // The model for a subagent about to spawn, or undefined. Forks are skipped by the caller (2.1.345 has no resumed spawns).
@@ -162,7 +210,7 @@ export function childModel(tool: unknown, input: unknown): Level | undefined {
 // ---- the mod: wiring to the engine (the rules learned from the live probe: turn.step is a generator, and every
 // function that takes `$` is declared here at the top level, not inside register) ----
 
-type Saved = { level?: Level; seen?: string; pinned?: boolean; off?: boolean; orchestrator?: boolean }
+type Saved = { level?: Level; seen?: string; pinned?: boolean; off?: boolean; orchestrator?: boolean; driver?: boolean }
 
 // ponytail: one store key per session id, never pruned
 async function load($: EngineInterface, id: string): Promise<Saved> {
@@ -174,12 +222,14 @@ async function save($: EngineInterface) {
   await $.store.set(`economy:${loadedFor}`, s).catch(() => undefined)
 }
 
-// what the band shows (I-7): the model in force, or a note when the mod failed
-async function show($: EngineInterface, model: string, note: string) {
-  if (shown && model === shown[0] && note === shown[1]) return
-  shown = [model, note]
+// what the band shows (I-7): the model in force, or a note when the mod failed, and the picker's model when the step
+// runs on another one (intent 2026-12-21 I-4)
+async function show($: EngineInterface, model: string, note: string, picker = '') {
+  if (shown && model === shown[0] && note === shown[1] && picker === shown[2]) return
+  shown = [model, note, picker]
   await $.state.set({ plugin: 'sattva', key: 'economyModel' }, model).catch(() => undefined)
   await $.state.set({ plugin: 'sattva', key: 'economyNote' }, note).catch(() => undefined)
+  await $.state.set({ plugin: 'sattva', key: 'economyPicker' }, picker).catch(() => undefined)
 }
 
 // The engine refuses two hooks of one event without a matcher in a plugin, so the four events sattva.ts already hooks
@@ -190,7 +240,7 @@ let s: Saved = {}
 let loadedFor: string | undefined // the session id `s` belongs to: /clear gives a new id and no session.start
 let active: string | undefined // the stage whose turn is running; a nested skill call does not change level
 let after: string | undefined // the stage that asked the human (AskUserQuestion): the next stage start is the human's pick
-let shown: [string, string] | undefined = ['', ''] // undefined: /clear wiped $.state, write the band line again
+let shown: [string, string, string] | undefined = ['', '', ''] // undefined: /clear wiped $.state, write the band line again
 const enabled = () => opts.economy === true || opts.economy === 'true'
 
 // one reset for the whole module: a new session id (a new session, or /clear) starts from that id's own state
@@ -206,7 +256,7 @@ async function sync($: EngineInterface) {
 
 async function enter($: EngineInterface, stage: string | undefined) {
   if (!stage) return
-  const picked = after !== undefined // the human chose this stage in a menu: it may raise once (I-4)
+  const picked = after !== undefined // the human chose this stage in a menu: it is a top-level start
   const level = nextLevel(s.level, stage, !picked && active !== undefined && active !== stage)
   if (STAGE_MODEL[stage]) {
     if (picked || active === undefined) active = stage // `start` has no model: the stage it routes to is not nested
@@ -231,9 +281,17 @@ export async function economyStart($: EngineInterface) {
 }
 
 export async function economyPrompt($: EngineInterface, text: string) {
-  if (!enabled()) return
   try {
+    // the orchestrator and driver marks are learned with the option off too
     await sync($)
+    const driver = isAgentStart(text) ? true : stageOfPrompt(text) && s.driver ? false : s.driver // a typed stage is a new task
+    const orchestrator = isOrchSignal(text) || s.orchestrator
+    if (driver !== s.driver || orchestrator !== s.orchestrator) {
+      s.driver = driver
+      s.orchestrator = orchestrator
+      await save($)
+    }
+    if (!enabled()) return
     active = undefined
     after = undefined
     await enter($, stageOfPrompt(text))
@@ -247,18 +305,22 @@ export async function economyPrompt($: EngineInterface, text: string) {
 export async function economyTool<E>($: EngineInterface, e: E): Promise<E> {
   try {
     const x = e as Record<string, unknown>
-    if (!enabled() || x.agentId) return e
+    if (x.agentId) return e
     await sync($)
+    const driver = s.driver || (x.tool === 'Skill' && isAgentStartSkill(x.skill, x.args))
+    const orchestrator = s.orchestrator || (x.tool === 'Skill' && x.skill === 'sattva:sessions') || isOrchestratorCall(x.tool, x)
+    if (driver !== !!s.driver || orchestrator !== !!s.orchestrator) {
+      if (driver) s.driver = true
+      if (orchestrator) s.orchestrator = true
+      await save($)
+    }
+    if (!enabled()) return e
     if (x.tool === 'AskUserQuestion') {
       after = active
       active = undefined
     } else if (x.tool === 'Skill') await enter($, stageOfSkill(x.skill, x.args, active ?? after))
     else if (x.tool === 'Read') await enter($, stageOfRead(x.file_path, $.plugin.root, active ?? after))
     else if (isOrchestratorCall(x.tool, x)) {
-      if (!s.orchestrator) {
-        s.orchestrator = true
-        await save($)
-      }
       const model = s.off || s.pinned ? undefined : childModel(x.tool, x)
       if (model) return { ...e, model }
     }
@@ -286,14 +348,25 @@ export const register: Register = (on, options) => {
       await save($)
     }
     const state = !enabled() ? 'option economy is off (plugin settings)' : s.off ? 'off for this session' : 'on'
-    return { text: `Sattva economy: ${state}. Level: ${s.level ?? 'none yet'}${s.pinned ? ' · model chosen by hand: not touched' : ''}.` }
+    let pair = '' // the step's model and the picker's, when they differ (the same pair the band shows)
+    try {
+      const step = decideModel({ economy: enabled(), off: s.off, pinned: s.pinned, level: s.level, orchestrator: s.orchestrator, driver: s.driver })
+      const picker = pickerShown(step, String(await $.session.model()))
+      if (picker) pair = ` · step: ${step}; picker: ${picker}`
+    } catch {
+      // no picker model: the answer goes without the pair
+    }
+    return { text: `Sattva economy: ${state}. Level: ${s.level ?? 'none yet'}${s.pinned ? ' · model chosen by hand: not touched' : ''}${pair}.` }
   })
 
   on('turn.step', async function* ($, e, next) {
     if (e.agentId) return yield* next(e)
     if (!enabled()) {
-      if (shown?.[0] || shown?.[1]) await show($, '', '') // the option went off: the band says nothing
-      return yield* next(e)
+      await sync($).catch(() => undefined)
+      if (!s.orchestrator && !s.driver) {
+        if (shown?.[0] || shown?.[1] || shown?.[2]) await show($, '', '') // the option went off: the band says nothing
+        return yield* next(e)
+      }
     }
     let model: Level | undefined
     try {
@@ -305,8 +378,8 @@ export const register: Register = (on, options) => {
         s.seen = pick.seen
         await save($)
       }
-      model = decideModel({ economy: true, off: s.off, pinned: s.pinned, level: s.level, orchestrator: s.orchestrator })
-      await show($, model ?? (s.level || s.orchestrator ? now : ''), '') // the model in force; nothing in a plain chat
+      model = decideModel({ economy: enabled(), off: s.off, pinned: s.pinned, level: s.level, orchestrator: s.orchestrator, driver: s.driver })
+      await show($, model ?? (s.level || s.orchestrator || s.driver ? now : ''), '', pickerShown(model, now)) // the model in force; nothing in a plain chat
     } catch (x) {
       model = undefined // no substitution, and the band says so
       await show($, '', `economy: ${(x as Error)?.message ?? 'failed'}`).catch(() => undefined)
@@ -333,11 +406,17 @@ export const register: Register = (on, options) => {
     let model: Model | undefined
     try {
       // only in a session that runs Sattva stages (I-10), never over the human's pin or off (I-8, I-6); a fork
-      // inherits; a model the caller named stays, except a rush stage whose model the table sets (RUSH.md)
-      if (enabled() && e.subagentType !== 'fork') {
+      // inherits; a model the caller named stays, except a rush stage whose model the table sets (RUSH.md). With the
+      // option off only an orchestrator or a chain driver gets the table
+      if (e.subagentType !== 'fork') {
         await sync($)
+        if (!s.driver && isRushSpawn(e.subagentType, e.prompt)) {
+          s.driver = true
+          await save($)
+        }
         const rush = e.subagentType === 'general-purpose'
-        if ((s.level || s.orchestrator) && !s.off && !s.pinned && (rush || !e.model)) model = agentModel(e.subagentType, e.prompt)
+        const ours = enabled() ? s.level || s.orchestrator || s.driver : s.orchestrator || s.driver
+        if (ours && !s.off && !s.pinned && (rush || !e.model)) model = agentModel(e.subagentType, e.prompt)
       }
     } catch {
       model = undefined

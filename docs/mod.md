@@ -20,7 +20,7 @@ Sattva ships a small TypeScript [mod](https://code.claude.com/docs/en/plugins/mo
   in a repo with a plan it has not worked with gets one dim row naming that plan, until the first prompt.
 - **File links** — file paths in answers are clickable relative to the session folder (`` `hooks/sattva.ts:86` ``
   becomes a link); only the rendering changes, the message stays as it is.
-- **Handoff** — when the context grows, `/sattva-handoff` or the Hand off button (at 350k / 600k / 800k tokens;
+- **Handoff** — when the context grows, `/sattva-handoff` or the Hand off button (at 200k / 350k / 600k tokens;
   100k / 150k / 170k for a short window) has the agent update `plan.md`; after `/clear` the next command is already
   in the prompt box. `/clear` runs only after `SATTVA HANDOFF READY` and only if the plan really changed.
 - **Back after a pause** — Claude's prompt cache lives up to an hour; after that the next answer re-reads the whole
@@ -36,17 +36,25 @@ Sattva ships a small TypeScript [mod](https://code.claude.com/docs/en/plugins/mo
   never make it done. Finished tasks of archived sessions stay in the count, abandoned ones are left out. Below it, a
   roadmap bar when the project has `docs/roadmap.md`. Then *Waiting for you* with the reason and the next command, this
   session's child sessions (working or waiting, with the stage trail `intent → plan → code → check → release`), the plan
-  with the same trail, the checks and the cost. Its one button only puts the plan's next command into the prompt box.
+  with the same trail, the checks and the cost, and a task map of the whole project: one station per task folder, a click
+  shows why the task exists and its stages. One press runs `check`, `verify` or `implement` of this session's own task when
+  there is no unarchived child session, or each one is known to lead another task; otherwise, and always for a sign-off, a
+  release step or another task, the command only goes into the prompt box.
   Refreshed after a turn and every 30 seconds while it is seen, with no model call; when a read fails, the last data
-  stays with a *stale · data from HH:MM* mark. It opens by itself when the session has a plan or child sessions; once you
+  stays with a *stale · data from HH:MM* mark. It opens by itself when the session has a plan, an unsigned intent or child sessions; once you
   close it, it stays closed in that session, and `/sattva-panel` or the **panel** button above the prompt opens it again.
   It reads `~/.claude/sessions` (the engine's list of live sessions), the app's list of child sessions with the archived
   ones, git and its reflog, the task files and `docs/roadmap.md`. Two limits: git keeps the reflog for 90 days, the app
-  lists up to 300 sessions; what cannot be known shows as *unknown*. Nothing is sent, message texts are not read, and only
-  the fact of closing is stored. To turn it off, set the plugin option *Side panel* (`panel`) to off.
+  lists up to 300 sessions; what cannot be known shows as *unknown*. Apart from those three
+  commands nothing is sent, and message texts are not read. To turn it off, set the plugin option *Side panel* (`panel`) to off.
+- **Orchestrator panel** — in a session with child sessions the panel shows *Waiting for you* and *Working* open; tests,
+  ready to merge, the queue, the map, too early, idle, this session and the cost are lines with a number that open on a
+  press. It stores the cost figures of each session in the mod's storage and `sattva-early.json` in the repository's git
+  folder. The panel itself never merges or pushes.
 - **Economy mode** — the plugin option `economy`, off by default. The mod runs each stage on the model that fits: Opus for
   judgement (grill, intent, plan, check, review, security, fix of a bug), Sonnet for execution (implement, verify, docs,
-  fix after verify), Haiku for Explore subagents. The model only goes up (Sonnet → Opus), never down. A model you picked by
+  fix after verify), Haiku for Explore subagents. An Opus stage raises the model; implement and fix after verify bring it
+  back to Sonnet. A model you picked by
   hand during a session is never touched; a pick made before the first message, or right after `/clear`, looks like the
   starting model, so the stage model applies. The band shows `economy · <model>`; `/sattva-economy off|on|status` switches
   it for one session.

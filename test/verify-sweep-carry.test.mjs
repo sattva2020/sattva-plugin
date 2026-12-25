@@ -3,30 +3,27 @@
 // judged run without `## Sweep` does not carry them, and collect prints no `sweep open:` line.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { collect, findBase, git, ceiling, trend } from '../skills/verify/scripts/collect.mjs';
+import { collect, ceiling, trend } from '../skills/verify/scripts/collect.mjs';
+import { judged } from './verify-stage-order-kit.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const DIR = 'docs/sattva/2026-11-09-x';
 const PLAN = `${DIR}/plan.md`;
 const VERIFY = `${DIR}/verify.md`;
 const roots = [];
 after(() => { for (const r of roots) try { rmSync(r, { recursive: true, force: true }); } catch { /* Windows locks */ } });
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg);
-}
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'ks-carry-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x', [`${DIR}/intent.md`]: 'I-1 a\n' }, 'start');
-  commit(root, { [PLAN]: `# Plan: x\n\nLevel: L · Mode: feature · Status: implementing\nAuthority: intent.md — \`${DIR}/intent.md\` (accepted)\nSettings: tests — yes\n\n## Tasks\n- [ ] 1. a — files: src/a.js — check: npm test\n` }, 'docs(plan)');
+  const base = commit(root, { [PLAN]: `# Plan: x\n\nLevel: L · Mode: feature · Status: implementing\nAuthority: intent.md — \`${DIR}/intent.md\` (accepted)\nSettings: tests — yes\n\n## Tasks\n- [ ] 1. a — files: src/a.js — check: npm test\n` }, 'docs(plan)');
   commit(root, { 'src/a.js': '1' }, 'feat: a');
-  return { root, base: findBase(root, PLAN).base.slice(0, 7) };
+  return { root, base: base.slice(0, 7) };
 }
 // a verify.md; `sweep` null → no `## Sweep` section
 const vmd = (base, report, sweep, { verdict = 'FAIL', extra = '' } = {}) => `# Verify: x\nDate: 2026-11-09 · Base: ${base} · Verdict: ${verdict}\n\n## Checks\n- base: ${base}\n\n## Carried\nnone\n## Report\n${report}\n${sweep == null ? '' : `\n## Sweep\n${sweep}\n`}\n## Verdict\n${verdict}\n${extra}`;
@@ -47,9 +44,9 @@ test('I-17 no sweep open line', () => {
   const { root, base } = setup();
   noSweepOpen(collect(root, PLAN)); // first verify
   commit(root, { [VERIFY]: vmd(base, 'Sattva verify: x\n- Task 1 — ok — a', RUN1) }, 'verify 1');
-  noSweepOpen(collect(root, PLAN)); // nothing to judge
+  noSweepOpen(judged({ root, base })); // nothing to judge
   commit(root, { 'src/a.js': '2' }, 'fix: a');
-  noSweepOpen(collect(root, PLAN)); // delta
+  noSweepOpen(judged({ root, base })); // delta
   commit(root, { 'package.json': JSON.stringify({ scripts: { build: 'node -e "process.exit(1)"' } }) }, 'break the build');
   noSweepOpen(collect(root, PLAN)); // failed build
 });
@@ -57,12 +54,12 @@ test('I-17 no sweep open line', () => {
 test('I-13 a sweep security fail fails its own run and counts once', () => {
   const { root, base } = setup();
   commit(root, { [VERIFY]: vmd(base, 'Sattva verify: x\n- Task 1 — ok — a', SEC_FAIL) }, 'verify 1');
-  const o = collect(root, PLAN);
+  const o = judged({ root, base });
   const line = o.split('\n').find((l) => l.startsWith('open findings:'));
   assert.equal(line, 'open findings: Security gate: fail');
   const s = setup();
   for (const n of [1, 2, 3]) commit(s.root, { [VERIFY]: vmd(s.base, `Sattva verify: x\n- Task 1 — ok — ${n}`, SEC_FAIL) }, `verify ${n}`);
-  assert.match(collect(s.root, PLAN), /^verifier: not called — ceiling: 3 judged FAIL runs, last [0-9a-f]{7}; open: 1$/m);
+  assert.match(judged(s), /^verifier: not called — ceiling: 3 judged FAIL runs, last [0-9a-f]{7}; open: 1$/m);
 });
 
 // fix verify (Task 3): the failed-build stop branch prints the same `sweep:` line the normal branch would — `--full` included.

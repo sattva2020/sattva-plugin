@@ -3,13 +3,14 @@
 # Sattva verify — the verify → fix loop
 
 Read by `/sattva:verify` when the last verdict was FAIL and nothing changed since, when Step 1 printed
-`verifier: not called` (failed checks, `ceiling: …`, `nothing to judge …`), when a `late watch:` id came back `wrong` /
+`verifier: not called` (failed checks, `ceiling: …`, `stall: …`, `nothing to judge …`), when a `late watch:` id came back `wrong` /
 `missing`, and on every FAIL for the menus below.
 
 ## Build or tests failed — `verifier: not called`
 
 Step 1 printed `verifier: not called — <build | test | build, test> failed` → do not call the verifier: nothing is
-judged on code that does not build or pass its tests. Write `verify.md` in the Step 5 layout: `## Checks` = the Step-1
+judged on code that does not build or pass its tests. Only `test` failed → first **The cause is not this change** below.
+Write `verify.md` in the Step 5 layout: `## Checks` = the Step-1
 lines and `cost:`; `## Carried` = `none`; `## Report` = `not judged — <build | test> failed (verifier not called)`;
 `## Verdict` = `FAIL — <build | test> failed`, `Late: none`. Commit it alone (`docs(verify): <slug>`). The final
 report names the failed check with the tail of its output from `## Checks`; `Next: /sattva:fix verify` — the failed
@@ -17,25 +18,50 @@ check is its finding. No menu: no ceiling, no rules menu. A second command (`sec
 here: the verifier is called as usual. For the history this run is a FAIL whose findings are `check: <kind> failed`
 plus every finding of the run before it; the next run's delta counts from the last run that was judged.
 
-**The cause is not this change.** The script cannot tell; you may. Never edit its lines and never call the verifier:
-the run stays a FAIL stop. Add one line to `## Checks`, under the failed check: `cause: environment — <output line>`
-(missing dependencies, a tool or network error; no installing) or `cause: red in base — <test>` (the same test fails
-on a checkout of the base; not checked → no such line). An environment error may be collected again once. `Next:` is
-then the step that repairs the environment, or the human's decision about the tests red in base — not `/sattva:fix
-verify`. A plan's second command does not replace the failed check and does not lift the stop.
+With `full run — once` (`FULL-RUN.md`): `verifier: not called — touched tests failed` is this same stop, as for `test` —
+`## Report` = `not judged — touched tests failed (verifier not called)`, `## Verdict` = `FAIL — touched tests failed`, the history key
+`check: test failed`, `Sweep: not run`, first **The cause is not this change**. `verifier: not called — touched tests not run` is no
+verdict: do not write `verify.md`, run `--touched` with the named files and Step 1 again. An attempt that was recorded and failed to run
+(`touched: … → not run (<reason>)`) is an ordinary `not run`: the verifier is called.
+
+**The cause is not this change.** Only a script proves it, never your reading of the output. Before writing `verify.md`,
+in this order:
+1. `env: the output names unset variables: <names>` → a placeholder for each (`CHECKS.md` § Variables) and the Step 1
+   command once more. One such repeat, not more.
+2. Still red → take the files of the red tests from `test log:` and run only them on the code before the task:
+   `node ${CLAUDE_SKILL_DIR}/scripts/in-turn.mjs red-in-base.mjs <plan> -- <the project's test command for these files>`
+   (like Step 1: foreground, `timeout: 600000`, `still running:` → again). Tests that run in a package folder:
+   `--in <folder>` before `--`; Step 1 got a base ref → `--base <ref>` too. A red test in a file this task changed is
+   refused without a run, and so is a task that changes the installed packages, a command with the path of the project in it
+   (give relative paths), and a run that is red for more than the tests that can be read (types, coverage, another runner).
+   - `red in base <sha7>: <n> of <n> red tests — same test, same error` → the Step 1 command again: it runs nothing, the
+     line is `→ unproven`, `cap: PASS-UNPROVEN` follows and the verifier is called as usual. The final report names the
+     red tests and the cause.
+   - `not proven: …` → the run stays a FAIL stop, the verifier is not called, `Next: /sattva:fix verify`.
+3. The full command is a chain (`a && b`): the parts after the red one did not run. Say so in the report.
+
+With `full run — once` the same three points serve `touched: … → fail`, and after the judge `full run: … → fail`; for the full run the command
+to repeat is `collect.mjs <plan> --tests`, not the one of Step 1. `main` was merged into the branch → the script runs the red tests on the merged
+commit of `main`. A full run in parts is proved part by part, `--in <folder>` picks the part: `→ unproven` comes only when every red
+part is proved. `not proven: …` after the judge → `FAIL — full run failed`, the `## Report` of the judge stays.
+
+A hand-written `cause: red in base` or `cause: environment` line proves nothing and lifts nothing. When the output shows
+missing dependencies, a tool or a network error, `cause: environment — <output line>` under the failed check only tells
+the human what to repair (no installing): still a FAIL stop, `Next:` is that repair. A failed build and a plan's second
+command have no such proof: FAIL.
 
 ## Late findings
 
 A row in Step 1's `late watch:` was `ok` in the last run and its files have not changed since, yet it is judged again
 (full run, a file of a past `wrong` row, a `see Row n` chain). If the report now gives it `wrong` or `missing`, it is a
 late finding; its id goes on the `Late:` line of `## Verdict` (`Late: none` otherwise):
-- `late rule: on` (a judged PASS / PASS-UNPROVEN came before, I-3): the line ends with `Impact: non-critical` →
+- `late rule: on` (every run but `--full`, before the first PASS too — I-3, I-4): the line ends with `Impact: non-critical` →
   `Late: <id> (advisory)` — outside the verdict, not a finding, `/sattva:fix verify` does not take it; the chat gets
-  only the counter `Late advisory: <k>` of the final report (I-9). `Impact: critical`, or no `Impact:` tail →
+  only the counter `Late advisory: <k>` of the final report (I-9). `Impact: critical`, no `Impact:` tail, or a bad result in one of four cases — others' data, money, an irreversible action, access (I-5) →
   `<id> (critical)` and the verdict is FAIL. The advisory row is then parked: Step 1 carries it as
   `carried: <id> — advisory — …` without the verifier until its files, its plan text or a cited row change, and a parked
   row that goes back to the verifier on unchanged code stays under `late watch:`.
-- `late rule: off` (no PASS yet, or `--full`) → as before: `Late: <id> (critical)`, FAIL.
+- `late rule: off` (`--full`) → as before: `Late: <id> (critical)`, FAIL.
 
 The history adds ` · late <l>` to such a run; the trend table shows it in a `Late` column (no tail → 0).
 
@@ -51,6 +77,9 @@ verify` instead: they wait for a fix, and after the code fix the sweep goes with
 with `open findings: none` and `sweep: due — not done yet (…)` (a sweep that failed on unchanged code) →
 `Next: /sattva:verify <plan> --full`: the sweep runs again together with the judge.
 
+`verifier: not called — only the full run is left` is not this case: go to the full run by `FULL-RUN.md` § Only the full run is left, not
+to fix or accept.
+
 ## Code unchanged since the last FAIL
 
 Step 1 printed `delta: since <sha7> — 0 files changed` (nothing but `verify.md` changed since that verify — no code,
@@ -58,12 +87,16 @@ plan or intent edit, committed or not) and the verdict of run `<sha7>` — the l
 run does not count — was FAIL → do not call the verifier: say so, keep `verify.md`, and make the Next command
 `/sattva:fix verify` — the open findings need a fix, not another verify. A second run is justified only after the code
 or the evidence changed; never re-run the verifier hoping for a milder verdict.
+Step 1 printed `verifier: not called — only the full run is left` (that FAIL or PASS-UNPROVEN rests only on the full run) → no verifier and no
+`/sattva:fix verify`: make the full run now by `FULL-RUN.md`.
 A verifier that broke off without an answer gave no verdict: resume it, or start it again with the same prompt.
 
 ## The ceiling — `ceiling: reached`
 
 From the third judged FAIL run the loop stops instead of another verify → fix round (I-7). A run stopped on a failed
 build or test and an `accept` / decide commit are not runs and are not counted.
+A FAIL whose only open finding is `check: full run failed` is not counted either, and when it is the last judged run the ceiling is not
+reached: the judge has no open findings.
 
 1. After the Step 5 commit run `node ${CLAUDE_SKILL_DIR}/scripts/collect.mjs <plan path> --history`. It prints
    `history: <n> runs · FAIL <f>`, one `run <i> · <date> · <verdict> · open <o> · new <n> · closed <c> · cycle cost
@@ -85,15 +118,34 @@ build or test and an `accept` / decide commit are not runs and are not counted.
 
 **Step 1 at the ceiling.** `verifier: not called — ceiling: <f> judged FAIL runs, last <sha7>; open: <k>` → do not call
 the verifier and do not touch `verify.md`; run `--history` for the table, show the open findings of run `<sha7>` (its
-`wrong` / `missing` ids, failing `rule` places, `Unrequested:`, `Decision:`, `review … — critical` lines of its `## Sweep`, failed gates)
+`wrong` / `missing` ids, failing `rule` places, `silent … — critical` lines, `Unrequested:`, `Decision:`, `review … — critical` lines of its `## Sweep`, failed gates)
 and ask the same menu. **What lifts it:** an edit of a task, Reconciliation row, `Done means:`, `I-n` or header line of
 the plan through `/sattva:plan` (for one run: the edited rows and every row not `ok` are judged as usual), `--full`,
 or every open finding decided. The ceiling is checked before the rules menu and replaces it.
 
+## Not converging — `stall: reached`
+
+Two judged FAIL runs, and the last one did not converge (`trend: not converging`: its open is not below the run before it,
+or it has new findings) → the loop stops before a third round, with the table and the menu of **The ceiling** (I-1). The
+ceiling of three judged FAIL runs stays as it is (I-2); a converging FAIL keeps the usual FAIL menu (I-3).
+
+1. `--history` printed `stall: reached — <f> judged FAIL runs, not converging` → steps 1–3 of **The ceiling** (the table,
+   the trend, the money so far), then the AskUserQuestion of its step 4 with the same three options; what each pick does
+   is in `AFTER-CHOICE.md`.
+2. **Step 1.** `verifier: not called — stall: <f> judged FAIL runs, not converging, last <sha7>; open: <k>` → as **Step 1
+   at the ceiling**: no verifier, `verify.md` untouched, `--history` for the table, the open findings of run `<sha7>`, the
+   same menu. A code commit since does not lift it.
+3. **What lifts it** — as at the ceiling (I-8): an edit of the plan through `/sattva:plan`, `--full`, or every open finding
+   decided. The script counts the committed runs only, so a task that already had two such runs before this rule stops at
+   its first verify after the update (I-13).
+4. **Order** (I-14): `ceiling: reached` → `cause:` → `rules menu: on this FAIL` → `stall: reached`. The script prints
+   `stall:` only without the other three; it replaces only the usual FAIL menu. A stop run (`not judged — …`) after the two
+   FAIL runs gives no `stall:`.
+
 ## Rules-only FAIL twice — the rules menu
 
 `--history` prints `rules menu: on this FAIL` when the last two runs (this one included) are FAIL and rest only on
-unaccepted Rules gate lines: no `wrong`, `missing`, `Decision:`, `Unrequested:` or `check:` finding, no `Settings:
+unaccepted Rules gate lines: no `wrong`, `missing`, `silent … — critical`, `Decision:`, `Unrequested:` or `check:` finding, no `Settings:
 violated`, `Architecture gate: fail` or `Security gate: fail`. `ceiling: reached` is checked first and replaces it;
 otherwise show the history table as above, then one AskUserQuestion:
 - `Fix the whole class, then one last verify — /sattva:fix verify` (Recommended);

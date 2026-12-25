@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as fb from '../skills/feedback/scripts/feedback.mjs';
+import { commitAll, gitStep, initRepo } from './git-copies.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(root, 'skills/feedback/scripts/feedback.mjs');
@@ -23,12 +24,9 @@ const envOf = (store) => {
 const g = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...a], { cwd, encoding: 'utf8' });
 function repo(files = { 'skills/verify/SKILL.md': '# Verify\n\n## Step 2 — run\nRun it.\n' }) {
   const d = tmp();
-  g(d, 'init', '-q');
-  for (const [f, text] of Object.entries({ '.claude-plugin/plugin.json': JSON.stringify({ name: 'sattva', version: '0.9.1' }), ...files })) {
-    mkdirSync(dirname(join(d, f)), { recursive: true });
-    writeFileSync(join(d, f), text);
-  }
-  g(d, 'add', '.'); g(d, 'commit', '-qm', 'init'); g(d, 'tag', 'v0.9.1');
+  initRepo(d);
+  commitAll(d, { '.claude-plugin/plugin.json': JSON.stringify({ name: 'sattva', version: '0.9.1' }), ...files }, 'init');
+  gitStep(d, ['tag', 'v0.9.1']);
   return d;
 }
 const item = (o) => ({ cause: 'skill-text', source: 'confirmed', skill: 'verify', section: 'Step 2 — run', cls: 'missing-rule', text: 't', evidence: 'e', ...o });

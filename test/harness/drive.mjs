@@ -24,7 +24,7 @@ const SECRET = /^(SUPABASE|DOKPLOY|RAILWAY|PG|DATABASE|ANTHROPIC_API|OPENAI|OPEN
 function cleanEnv(extra) { const e = { ...process.env }; if (sc.isolate) for (const k of Object.keys(e)) if (SECRET.test(k)) delete e[k]; return { ...e, SATTVA_FEEDBACK: 'off', ...extra }; }
 function claude(args, input, env = {}, cwd = sc.cwd) {
   const r = spawnSync('claude', args, { cwd, input, encoding: 'utf8', maxBuffer: 64 << 20,
-    env: cleanEnv(env), timeout: 40 * 60 * 1000, shell: true });
+    env: cleanEnv(env), timeout: (sc.timeoutMin ?? 40) * 60 * 1000, shell: true });
   if (r.status !== 0 && !r.stdout) throw new Error(`claude failed: ${r.stderr?.slice(0, 2000)}`);
   return r.stdout;
 }

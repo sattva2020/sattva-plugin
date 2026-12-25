@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { decide } from '../hooks/gate.mjs';
+import { commitAll, initRepo } from './git-copies.mjs';
 
 const GATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'gate.mjs');
 const ENV = { };
@@ -13,14 +14,12 @@ const ENV = { };
 const git = (root, ...a) => spawnSync('git', ['-C', root, ...a], { stdio: 'ignore' });
 function project(plans = {}, extra = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ks-'));
-  git(root, 'init', '-q');
-  for (const [dir, header] of Object.entries(plans)) {
-    mkdirSync(join(root, 'docs/sattva', dir), { recursive: true });
-    if (header !== null) writeFileSync(join(root, 'docs/sattva', dir, 'plan.md'), `# Plan: x\n\n${header}\n\n## Tasks\n${extra.tasks ?? '- [ ] 1. a\n- [x] 2. b'}\n`);
-  }
-  for (const [f, body] of Object.entries(extra.files ?? {})) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+  initRepo(root);
+  const files = {};
+  for (const [dir, header] of Object.entries(plans)) if (header !== null) files[`docs/sattva/${dir}/plan.md`] = `# Plan: x\n\n${header}\n\n## Tasks\n${extra.tasks ?? '- [ ] 1. a\n- [x] 2. b'}\n`;
+  Object.assign(files, extra.files);
+  if (Object.keys(files).length) commitAll(root, files, 'init'); // without files there is nothing to commit
+  for (const dir of Object.keys(plans)) mkdirSync(join(root, 'docs/sattva', dir), { recursive: true });
   return root;
 }
 const pre = (root, tool_name, tool_input, extra = {}) => decide({ hook_event_name: 'PreToolUse', cwd: root, tool_name, tool_input, ...extra }, ENV);

@@ -2,11 +2,13 @@
 // goes with the next judged run, after a code fix or on --full), parked advisory and accepted rows (Task 11).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { collect, findBase, git, ceiling } from '../skills/verify/scripts/collect.mjs';
+import { collect, git, ceiling } from '../skills/verify/scripts/collect.mjs';
+import { judged } from './verify-stage-order-kit.mjs';
+import { commitAll, initRepo } from './git-copies.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = 'docs/sattva/2026-11-09-x';
@@ -15,21 +17,16 @@ const VERIFY = `${DIR}/verify.md`;
 const roots = [];
 after(() => { for (const r of roots) try { rmSync(r, { recursive: true, force: true }); } catch { /* Windows locks */ } });
 
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg);
-  return git(root, 'rev-parse', 'HEAD').slice(0, 7);
-}
+const commit = (root, files, msg) => commitAll(root, files, msg).slice(0, 7);
 const TASKS = '- [ ] 1. a — files: src/a.js — check: npm test\n- [ ] 2. b — files: src/b.js — check: npm test\n';
 function setup({ level = 'L' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ks-fixes-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x', [`${DIR}/intent.md`]: 'I-1 a\n' }, 'start');
-  commit(root, { [PLAN]: `# Plan: x\n\nLevel: ${level} · Mode: feature · Status: implementing\nAuthority: intent.md — \`${DIR}/intent.md\` (accepted)\nSettings: tests — yes\n\n## Tasks\n${TASKS}` }, 'docs(plan)');
+  const base = commit(root, { [PLAN]: `# Plan: x\n\nLevel: ${level} · Mode: feature · Status: implementing\nAuthority: intent.md — \`${DIR}/intent.md\` (accepted)\nSettings: tests — yes\n\n## Tasks\n${TASKS}` }, 'docs(plan)');
   commit(root, { 'src/a.js': '1\n2\n3\n4\n5\n', 'src/b.js': '1', 'src/db.js': '1' }, 'feat: a b');
-  return { root, base: findBase(root, PLAN).base.slice(0, 7) };
+  return { root, base };
 }
 // a verify.md; `sweep` adds a ## Sweep section, `extra` goes after ## Verdict
 const vmd = (base, rows, { sweep = '', verdict = 'FAIL', extra = '', carried = 'none' } = {}) =>
@@ -54,7 +51,7 @@ test('I-11 nothing changed and sweep due: nothing to judge, Next --full', () => 
 test('open findings win over --full', () => {
   const { root, base } = setup();
   commit(root, { [VERIFY]: vmd(base, `${OK}\nUnrequested: src/x.js`, { sweep: 'Sweep: not run — review: timeout twice' }) }, 'verify 1');
-  const o = out(root);
+  const o = judged({ root, base });
   assert.match(o, /^open findings: Unrequested: src\/x\.js$/m);
   assert.match(o, /^sweep: due — not done yet \(Sweep: not run — review: timeout twice\)$/m);
   const loop = text('skills/verify/references/LOOP.md');
@@ -65,7 +62,7 @@ test('open findings win over --full', () => {
 test('a review critical of the last run on an unchanged plan: nothing to judge', () => {
   const { root, base } = setup();
   commit(root, { [VERIFY]: vmd(base, OK, { sweep: `${DONE}\nreview 1 — critical — src/a.js:3 — drops a row Repro: r Fix: f` }) }, 'verify 1');
-  const o = out(root);
+  const o = judged({ root, base });
   assert.match(lineOf(o, /^verifier: not called/), /— nothing to judge since /);
   assert.match(o, /^open findings: review src\/a\.js:3$/m);
 });
@@ -73,7 +70,7 @@ test('a review critical of the last run on an unchanged plan: nothing to judge',
 test('nothing to judge stays when sweep is done', () => {
   const { root, base } = setup();
   commit(root, { [VERIFY]: vmd(base, '- Task 1 — BLOCKED — BLOCKED: psql needs the DB\n- Task 2 — ok — src/b.js:1', { sweep: DONE, verdict: 'PASS-UNPROVEN' }) }, 'verify 1');
-  const o = out(root);
+  const o = judged({ root, base });
   assert.match(lineOf(o, /^verifier: not called/), /— nothing to judge since [0-9a-f]{7}; waiting for you: Task 1$/);
   assert.match(o, /^open findings: none$/m);
 });
@@ -81,7 +78,7 @@ test('nothing to judge stays when sweep is done', () => {
 test('I-5 open findings line on the stop', () => {
   const { root, base } = setup();
   commit(root, { [VERIFY]: vmd(base, `${OK}\nUnrequested: src/x.js`) }, 'verify 1');
-  const o = out(root);
+  const o = judged({ root, base });
   assert.match(lineOf(o, /^verifier: not called/), /nothing to judge/);
   assert.match(o, /^open findings: Unrequested: src\/x\.js$/m);
 });
@@ -89,14 +86,14 @@ test('I-5 open findings line on the stop', () => {
 test('open findings lists a gate fail', () => {
   const { root, base } = setup();
   commit(root, { [VERIFY]: vmd(base, `${OK}\nArchitecture gate: fail — src/a.js:2 imports the db layer`) }, 'verify 1');
-  assert.match(out(root), /^open findings: Architecture gate: fail$/m);
+  assert.match(judged({ root, base }), /^open findings: Architecture gate: fail$/m);
 });
 
 test('no open findings line without a stop', () => {
   const { root, base } = setup();
   commit(root, { [VERIFY]: vmd(base, OK, { verdict: 'PASS' }) }, 'verify 1');
   commit(root, { 'src/a.js': 'changed' }, 'fix: a');
-  assert.doesNotMatch(out(root), /^open findings:/m);
+  assert.doesNotMatch(judged({ root, base }), /^open findings:/m);
 });
 
 test('LOOP.md and SWEEP.md have no sweep-only run', () => {
@@ -118,29 +115,29 @@ function advisory(rows = ADV) {
 }
 
 test('I-3 advisory row is parked while untouched', () => {
-  const { root, v } = advisory();
+  const { root, base, v } = advisory();
   commit(root, { 'README.md': 'y' }, 'docs: readme');
-  let o = out(root);
+  let o = judged({ root, base });
   assert.match(o, new RegExp(`^carried: Task 1 — advisory — carried from verify ${v} — `, 'm'));
   assert.doesNotMatch(lineOf(o, /^judge:/), /Task 1/);
   assert.match(lineOf(o, /^carried ids:/), /Task 1/);
   commit(root, { 'src/a.js': 'changed' }, 'fix: a');
-  o = out(root);
+  o = judged({ root, base });
   assert.match(lineOf(o, /^judge:/), /Task 1/, 'its file changed: judged again');
 });
 
 test('I-3 advisory row re-judged via a chain stays in late watch', () => {
-  const { root } = advisory('- Task 1 — wrong — see Task 2 Repro: r\n- Task 2 — ok — src/b.js:1');
+  const { root, base } = advisory('- Task 1 — wrong — see Task 2 Repro: r\n- Task 2 — ok — src/b.js:1');
   commit(root, { 'src/b.js': 'changed' }, 'fix: b');
-  const o = out(root);
+  const o = judged({ root, base });
   assert.match(lineOf(o, /^judge:/), /Task 1/);
   assert.match(lineOf(o, /^late watch:/), /Task 1/);
 });
 
 test('parked advisory row ignores a wrong neighbour', () => {
-  const { root } = advisory('- Task 1 — wrong — src/a.js:1 drops a row Repro: r\n- Task 2 — wrong — src/a.js:5 other Repro: r');
+  const { root, base } = advisory('- Task 1 — wrong — src/a.js:1 drops a row Repro: r\n- Task 2 — wrong — src/a.js:5 other Repro: r');
   commit(root, { 'README.md': 'y' }, 'docs: readme');
-  const o = out(root);
+  const o = judged({ root, base });
   assert.match(o, /^carried: Task 1 — advisory — /m);
   assert.match(lineOf(o, /^judge:/), /Task 2/);
 });
@@ -166,11 +163,11 @@ test('I-7 accepted row is parked', () => {
 test('I-7 an accepted row judged again is a finding', () => {
   const { root, base } = acceptedRow();
   commit(root, { 'src/a.js': 'changed' }, 'fix: a');
-  assert.match(lineOf(out(root), /^judge:/), /Task 1/, 'its file changed: the accept no longer parks it');
+  assert.match(lineOf(judged({ root, base }), /^judge:/), /Task 1/, 'its file changed: the accept no longer parks it');
   commit(root, { [VERIFY]: vmd(base, '- Task 1 — wrong — src/a.js:2 a new defect Repro: r\n- Task 2 — ok — src/b.js:1') }, 'verify 4');
   assert.ok(ceiling(root, PLAN).open >= 1, 'the new wrong of the accepted row is open');
   commit(root, { 'README.md': 'z' }, 'docs: readme');
-  const o = out(root);
+  const o = judged({ root, base });
   assert.match(o, /^accepted findings: none$/m, 'accepted findings lists a row id only while parked');
   assert.match(o, /^verifier: not called — ceiling: 4 judged FAIL runs, last [0-9a-f]{7}; open: 1$/m, 'the open re-judged row keeps the ceiling');
 });

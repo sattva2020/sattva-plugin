@@ -5,10 +5,13 @@
 // Push gate: only a push that ships commits touching the active plan's task folder is closed.
 // Cloud session (CLAUDE_CODE_REMOTE=true): its VM is thrown away, so the work branch must reach the remote — the cloud's
 // own Stop hook asks for that push. There a push to a non-default branch passes; the default branch and a PR stay closed.
+// Rush answers: a rush stage (Agent|Task whose prompt starts with `Sattva rush stage:`) does not start while the human gave two different
+// answers to its question, or with Answer lines that are not the question and the answer as they are (hooks/answers.mjs).
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, resolve, relative, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { readRows, checkAnswers } from './answers.mjs';
 
 const ACTIVE = new Set(['draft', 'approved', 'implementing']);
 const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
@@ -243,6 +246,13 @@ const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', p
 export function decide(input, env = process.env) {
   if (String(env.SATTVA_GATES).toLowerCase() === 'off') return null;
   const event = input.hook_event_name;
+  if (event === 'PreToolUse' && (input.tool_name === 'Agent' || input.tool_name === 'Task')) {
+    const prompt = String(input.tool_input?.prompt ?? '');
+    if (!/^\s*Sattva rush stage:/.test(prompt)) return null;
+    const rows = readRows(input.transcript_path);
+    const reason = rows && checkAnswers(rows, prompt, input.tool_use_id);
+    return reason ? deny(reason) : null;
+  }
   const ti = input.tool_input || {};
   const target = ti.file_path || ti.notebook_path;
   // the project is the one the edited file (or the shell) lives in — a worktree has its own plans

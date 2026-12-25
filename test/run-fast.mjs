@@ -1,18 +1,33 @@
-// `npm run test:fast`: every test file of test/ except the slowest ones (SLOW). A new test file joins the fast set by itself.
+// The fast set of `npm run test:fast` (run by test/run.mjs --fast): every test file of test/ except the slowest ones (SLOW). A new test file joins the fast set by itself.
 // The full `npm test` stays the gate before a merge and a release. Not a *.test.mjs: `npm test` does not pick it up.
 import { readdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 
-// measured one by one on a quiet machine (plan verify-infra, Implementation notes); update there when the list changes
+// the files that took 30 s or more in the measurements of plan fast-tests (Tasks 8 and 9, Implementation notes); update there when the list changes
 export const SLOW = [
-  'dispatch-protection.test.mjs',
-  'verify-collect.test.mjs',
-  'owner.test.mjs',
+  'dispatch-protection-answer.test.mjs',
+  'dispatch-protection-bind-1.test.mjs',
+  'dispatch-protection-bind-2.test.mjs',
+  'dispatch-protection-bind-3.test.mjs',
+  'dispatch-protection-cfg.test.mjs',
+  'dispatch-protection-manual.test.mjs',
+  'dispatch-protection-output.test.mjs',
+  'dispatch-protection-program.test.mjs',
+  'dispatch-protection-project.test.mjs',
+  'dispatch-protection-run.test.mjs',
+  'verify-collect-1.test.mjs',
+  'verify-collect-2.test.mjs',
+  'verify-collect-3.test.mjs',
+  'verify-in-turn.test.mjs',
+  'verify-red-in-base.test.mjs',
+  'verify-run-log-idle.test.mjs',
+  'verify-run-record.test.mjs',
+  'verify-stage-order-1.test.mjs',
+  'verify-stage-order-2.test.mjs',
+  'sessions-triage-git-2.test.mjs',
+  'owner-1.test.mjs',
+  'owner-2.test.mjs',
   'feedback-sweep.test.mjs',
-  'sessions-triage-git.test.mjs',
-  'verify-stage-order.test.mjs',
   'gate.test.mjs',
   'collect-output-and-length.test.mjs',
   'dispatch.test.mjs',
@@ -22,9 +37,3 @@ export const SLOW = [
 ];
 
 export const fastFiles = (dir) => readdirSync(dir).filter((f) => f.endsWith('.test.mjs') && !SLOW.includes(f)).sort().map((f) => join(dir, f));
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const files = fastFiles(dirname(fileURLToPath(import.meta.url)));
-  const r = spawnSync(process.execPath, ['--test', '--import', './test/feedback-off.mjs', ...files], { stdio: 'inherit' });
-  process.exitCode = r.status ?? 1;
-}

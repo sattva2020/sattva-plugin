@@ -3,12 +3,13 @@
 // findings cite, and the text of Mode skills carries the Check step.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, appendFileSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as fb from '../skills/feedback/scripts/feedback.mjs';
+import { commitAll, gitStep, initRepo } from './git-copies.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(root, 'skills/feedback/scripts/feedback.mjs');
@@ -22,12 +23,9 @@ const g = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.emai
 const cli = (args, { env, cwd }) => spawnSync(process.execPath, [SCRIPT, ...args], { env, cwd, encoding: 'utf8' }).stdout.trim();
 function repo() {
   const d = tmp();
-  g(d, 'init', '-q');
-  mkdirSync(join(d, '.claude-plugin'), { recursive: true });
-  writeFileSync(join(d, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'sattva', version: '0.9.1' }));
-  mkdirSync(join(d, 'skills/verify'), { recursive: true });
-  writeFileSync(join(d, 'skills/verify/SKILL.md'), '# Verify\n\n## Step 2 — run\nRun it.\n');
-  g(d, 'add', '.'); g(d, 'commit', '-qm', 'init'); g(d, 'tag', 'v0.9.1');
+  initRepo(d);
+  commitAll(d, { '.claude-plugin/plugin.json': JSON.stringify({ name: 'sattva', version: '0.9.1' }), 'skills/verify/SKILL.md': '# Verify\n\n## Step 2 — run\nRun it.\n' }, 'init');
+  gitStep(d, ['tag', 'v0.9.1']);
   return d;
 }
 const SELF = '20261126-113757-verify-1ba9';

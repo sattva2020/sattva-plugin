@@ -47,6 +47,17 @@ volumes; special characters and different encodings; concurrent requests (if app
 
 **Regression checks:** adjacent functionality that might have broken; integrations with other system components.
 
+**Full path:** the full-path check of the test plan as one case, `Type: Full path`, High priority, with every step in order. No such
+path → write the plan's `Full path: none — <reason>` line above the cases.
+
+**Past failures:** a case for each past-failure check of the test plan, `Type: Regression`,
+`Covers: past failure (<commit | note path>)`; its steps repeat the situation in which the failure happened. An intent case that
+already walks through that situation takes the mark in its own `Covers:` (`I-2, past failure (<commit>)`) instead of a second case.
+None found → write that line above the cases.
+
+An older test plan says nothing about the full path or past failures → add these checks to it first, by Step 5 of
+`${CLAUDE_SKILL_DIR}/references/TEST-PLAN.md`.
+
 ## Step 4: Write Test Cases
 
 Use `${CLAUDE_SKILL_DIR}/templates/TEST-CASES.md` as the structure source, in the language the user writes in.

@@ -114,9 +114,9 @@ test('classify: grandchild first, live grandchild keeps its parent (I-9, D14)', 
 });
 
 test('classify: message text is the fixed template; bad plan path and repeats go to waiting (I-5, I-10, I-11)', () => {
-  const f = stub({ c: F({ plans: [pl({ open: 1 })] }) });
+  const f = stub({ c: F({ plans: [pl({ open: 0 })] }) });
   const m = classify(fam(), { self: 'root', factsOf: f }).message[0];
-  assert.equal(m.text, `Sattva: осталось — /sattva:implement ${P}. Сделай этот шаг и закончи ход.`);
+  assert.equal(m.text, `Sattva: осталось — /sattva:verify ${P}. Сделай этот шаг и закончи ход.`);
   assert.match(m.text, TEMPLATE);
   const again = classify(fam(), { self: 'root', factsOf: f, sent: { c: { step: m.step } } });
   assert.equal(again.waiting[0].reason, `не продвинулась после «${m.step}»`);

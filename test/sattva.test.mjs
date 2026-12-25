@@ -14,7 +14,7 @@ const VERIFY_TEXT = ['skills/verify/SKILL.md', 'skills/verify/references/JUDGE.m
 const readVerify = () => VERIFY_TEXT.map(read).join('\n');
 const body = (p) => read(p).split('\n').filter((l) => !l.includes('derived from ai-factory@')).join('\n');
 const SKILLS = ['architecture', 'ask', 'check', 'ci', 'distill', 'dockerize', 'docs', 'evolve', 'feedback', 'fix', 'grill', 'implement', 'intent', 'optimize', 'pentest', 'plan', 'qa', 'qa-check', 'reference', 'review', 'roadmap', 'security', 'sessions', 'setup', 'start', 'transfer', 'verify'];
-const AGENTS = ['analyzer.md', 'feedback-judge.md', 'review-validator.md', 'validator.md', 'verifier.md'];
+const AGENTS = ['analyzer.md', 'feedback-judge.md', 'fix-reader.md', 'review-validator.md', 'validator.md', 'verifier.md'];
 const allSkillFiles = () => SKILLS.flatMap((s) => {
   const refs = existsSync(join(root, 'skills', s, 'references')) ? readdirSync(join(root, 'skills', s, 'references')).map((f) => `skills/${s}/references/${f}`) : [];
   return [`skills/${s}/SKILL.md`, ...refs];
@@ -33,7 +33,7 @@ test('0.9.31: no skill or agent description has <angle-bracket> text — claude.
 test('plugin: sattva manifest, marketplace, one version, hooks wired', () => {
   const p = json('.claude-plugin/plugin.json');
   assert.equal(p.name, 'sattva');
-  assert.equal(p.version, '0.10.6');
+  assert.equal(p.version, '0.10.11');
   assert.equal(json('package.json').version, p.version);
   assert.deepEqual(json('.claude-plugin/marketplace.json').plugins.map((x) => [x.name, x.source]), [['sattva', './']]);
   assert.ok(existsSync(join(root, 'hooks/hooks.json')));
@@ -51,14 +51,25 @@ test('sessions: family only, three groups, text never changed, read-only without
   assert.doesNotMatch(fm, /disable-model-invocation/);
 });
 
-test('I-2: exactly the 27 skills and five agents; name = file', () => {
+test('sessions: the «too early» mark is set before a step is sent, and a marked session gets none', () => {
+  const s = read('skills/sessions/SKILL.md');
+  const step4 = s.indexOf('## Step 4');
+  const mark = s.indexOf('## Too early');
+  assert.ok(mark > s.indexOf('## Step 2') && mark < step4);
+  for (const cmd of ['panel.mjs early <sessionId> "<reason>"', 'panel.mjs early`', 'panel.mjs early <sessionId> --clear'])
+    assert.ok(s.slice(mark, step4).includes(cmd), cmd);
+  assert.match(s.slice(step4, s.indexOf('## Step 5')), /«too early» mark is never in `message`: the script puts it in waiting/);
+});
+
+test('I-2: exactly the 27 skills and six agents; name = file', () => {
   assert.deepEqual(readdirSync(join(root, 'skills')).sort(), SKILLS);
   assert.deepEqual(readdirSync(join(root, 'agents')).sort(), AGENTS);
   for (const s of SKILLS) assert.equal(front(`skills/${s}/SKILL.md`).match(/^name:\s*(\S+)/m)?.[1], s);
   for (const a of AGENTS) {
     const fm = front(`agents/${a}`);
     assert.equal(fm.match(/^name:\s*(\S+)/m)?.[1], a.replace('.md', ''));
-    assert.match(fm, /^model: opus$/m, a);
+    const judge = ['analyzer.md', 'verifier.md', 'review-validator.md'].includes(a);
+    assert.match(fm, judge ? /^model: opus$/m : /^model: sonnet$/m, a);
     assert.doesNotMatch(fm, /^tools:.*\b(Write|Edit)\b/m, `${a} is read-only`);
   }
 });
@@ -855,7 +866,7 @@ test('0.9.27 I-7/I-8: qa makes a case per open debt line, qa-check closes it whe
 });
 
 // agent feedback (docs/sattva/2026-11-12-agent-feedback-judge/plan.md)
-test('feedback judge: read-only opus agent that confirms or doubts claims and adds what was left unsaid', () => {
+test('feedback judge: read-only sonnet agent that confirms or doubts claims and adds what was left unsaid', () => {
   has('agents/feedback-judge.md', 'confirmed', 'added', 'unconfirmed', 'skill-text', 'agent', 'environment', '§');
   assert.match(front('agents/feedback-judge.md'), /^tools: Read, Grep, Glob$/m);
   assert.match(front('agents/feedback-judge.md'), /^effort: medium$/m);
@@ -972,4 +983,20 @@ test('rush docs: README and the skills reference describe --rush', () => {
   has('README.md', '--rush', '## Rush mode');
   has('docs/skills.md', '--rush');
   has('docs/skills.ru.md', '--rush');
+});
+
+test('Why line: intent and plan templates carry it, and readPlan reads the header the same with it', async () => {
+  has('skills/intent/SKILL.md', 'Why: <one plain sentence: why this is needed, up to 160 characters, no paths and no abbreviations>',
+    '`Why:` is written from the user\'s words, not from decisions');
+  has('skills/plan/references/PLAN-FORMAT.md', 'Why: <one plain sentence, up to 160 characters: copied from the intent\'s `Why:` line',
+    'plus `Pace: rush` when the plan runs in rush mode, and the `Why:` line after them');
+  has('skills/plan/SKILL.md', 'then `Why:` — one plain sentence, on L copied from the intent');
+  const { readPlan } = await import('../skills/sessions/scripts/triage.mjs');
+  const plan = (why) => `# Plan: x\n\nLevel: L · Mode: feature · Status: implementing\nDone means: it works\n${why}\n## Tasks\n- [x] 1. a\n- [ ] 2. b\n`;
+  const a = readPlan(plan(''));
+  const b = readPlan(plan('Why: so that the user sees what is going on'));
+  assert.deepEqual(b, a);
+  assert.equal(b.status, 'implementing');
+  assert.equal(b.open, 1);
+  assert.equal(b.total, 2);
 });

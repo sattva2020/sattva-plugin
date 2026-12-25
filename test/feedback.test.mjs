@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as fb from '../skills/feedback/scripts/feedback.mjs';
+import { commitAll, initRepo } from './git-copies.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(root, 'skills/feedback/scripts/feedback.mjs');
@@ -21,7 +22,7 @@ const envOf = (store, extra = {}) => {
   return e;
 };
 const g = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' });
-const repo = () => { const d = tmp(); g(d, 'init', '-q'); writeFileSync(join(d, 'a.txt'), 'a'); g(d, 'add', '.'); g(d, 'commit', '-qm', 'init'); return d; };
+const repo = () => { const d = initRepo(tmp()); commitAll(d, { 'a.txt': 'a' }, 'init'); return d; };
 const records = (store) => {
   const out = [];
   for (const d of existsSync(store) ? readdirSyncSafe(store) : []) {
@@ -153,8 +154,9 @@ test('hook: silent without a switch; on → instruction with path in quotes, ses
   assert.match(c, /node '[^'\\]+\/skills\/feedback\/scripts\/feedback\.mjs' add --skill <skill> --task "<task folder name or ->" --session s1 /);
   assert.match(c, /^session: s1$/m);
   assert.match(c, /^plugin: \d+\.\d+\.\d+$/m);
-  for (const w of ['unclear', 'deviated', 'guessed', 'extra', '§', 'language of the conversation', '`auto <plan path>`', 'and the Final report is printed, and before the Step 6 menu', 'REQUIRED last step', 'MUST contain that line verbatim',
-    'first the self-report of verify', 'not an action outside the repository', 'literal commands that push to git or create a PR', '`none`']) assert.ok(c.includes(w), w);
+  for (const w of ['unclear', 'deviated', 'guessed', 'extra', '§', 'language of the conversation', 'only when the owner asks', 'MUST contain that line verbatim',
+    'not an action outside the repository', 'literal commands that push to git or create a PR', '`none`']) assert.ok(c.includes(w), w);
+  assert.ok(!c.includes('Judge:'), 'no judge in the chain (I-9)');
   assert.ok(!/PowerShell/i.test(c));
   assert.ok(!/git push|gh pr create/.test(c), 'the instruction itself must not trip the push gate');
   assert.match(cli(['hook'], { input: '{}', env: envOf(store, { SATTVA_FEEDBACK: 'on' }) }).stdout, /session: -/);

@@ -2,26 +2,21 @@
 // The old base walked main's own line back to the plan and counted dozens of other tasks' commits as this task's.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { findBase, taskFiles, git } from '../skills/verify/scripts/collect.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const PLAN = 'docs/sattva/2026-12-01-x/plan.md';
 const roots = [];
 after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
 
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg);
-  return git(root, 'rev-parse', 'HEAD');
-}
 const merge = (root, ref) => git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '--no-edit', ref);
 function repo() {
   const root = mkdtempSync(join(tmpdir(), 'ks-fork-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x' }, 'start');
   return root;
 }

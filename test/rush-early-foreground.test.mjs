@@ -27,6 +27,13 @@ test('rush early check: foreground verifier, one repeat per point', () => {
   assert.match(s, /one more early check of the same ids — one per point, never a second; what it still finds is `left for verify`/);
 });
 
+test('rush early check: no point after the last task, the final verify judges it next', () => {
+  const s = section('Early check');
+  assert.match(s, /Points: each point of the plan's `## Commit Plan` \(no Commit Plan: after every third task\)\. /);
+  assert.match(s, /Skip a point with no task ticked since the last one, and a point after which no open task is left \(every box `\[x\]` or `BLOCKED:`\)/);
+  assert.doesNotMatch(s, /and the last task/);
+});
+
 test('rush sweep: security first, then verifier and finder in one message, nothing of security in their prompts', () => {
   const s = section('Stage rules');
   const i = s.indexOf('`sweep: due`');

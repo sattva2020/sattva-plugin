@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as fb from '../skills/feedback/scripts/feedback.mjs';
+import { commitAll, gitStep, initRepo } from './git-copies.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(root, 'skills/feedback/scripts/feedback.mjs');
@@ -24,11 +25,9 @@ const VERIFY = '# Verify\n\n## Step 1 — collect\nRun collect.\n\n## Step 2 —
 // a git repository whose plugin.json is named `name`, with two skills committed and tagged v0.9.1
 function repo(name = 'sattva') {
   const d = tmp();
-  g(d, 'init', '-q');
-  mkdirSync(join(d, '.claude-plugin'), { recursive: true });
-  writeFileSync(join(d, '.claude-plugin/plugin.json'), JSON.stringify({ name, version: '0.9.1' }));
-  for (const s of ['verify', 'plan']) { mkdirSync(join(d, 'skills', s), { recursive: true }); writeFileSync(join(d, 'skills', s, 'SKILL.md'), VERIFY); }
-  g(d, 'add', '.'); g(d, 'commit', '-qm', 'init'); g(d, 'tag', 'v0.9.1');
+  initRepo(d);
+  commitAll(d, { '.claude-plugin/plugin.json': JSON.stringify({ name, version: '0.9.1' }), 'skills/verify/SKILL.md': VERIFY, 'skills/plan/SKILL.md': VERIFY }, 'init');
+  gitStep(d, ['tag', 'v0.9.1']);
   return d;
 }
 const plain = () => { const d = tmp(); g(d, 'init', '-q'); writeFileSync(join(d, 'a.txt'), 'a'); g(d, 'add', '.'); g(d, 'commit', '-qm', 'init'); return d; };

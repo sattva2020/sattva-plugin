@@ -4,11 +4,12 @@
 // 10. The real-verify.md fixture carries no client domain or local machine path.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { findBase, git, delta } from '../skills/verify/scripts/collect.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PLAN = 'docs/sattva/2026-10-18-x/plan.md';
@@ -17,11 +18,6 @@ const INTENT = 'docs/sattva/2026-10-18-x/intent.md';
 const roots = [];
 after(() => { for (const r of roots) try { rmSync(r, { recursive: true, force: true }); } catch { /* Windows file locks */ } });
 
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg);
-}
 const plan = (tasks, rows) => `# Plan: x\n\nLevel: M · Mode: feature · Status: implementing\nAuthority: intent.md — \`${INTENT}\` (accepted)\nSettings: tests — yes\n\n` +
   `## Requirements Reconciliation\n| Decision | Source | Verification evidence |\n|---|---|---|\n${rows}\n## Tasks\n${tasks}`;
 const T1 = '- [x] 1. a — files: src/a.js — check: npm test\n  - Source: intent — I-1\n';
@@ -35,7 +31,7 @@ const ids = (out, label) => (out.find((l) => l.startsWith(`${label}: `)) || '').
 test('review 1: a task, row or I-n deleted between runs is neither carried nor judged', () => {
   const root = mkdtempSync(join(tmpdir(), 'ks-review-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x', [INTENT]: '- I-1 a\n- I-2 b\n' }, 'start');
   commit(root, { [PLAN]: plan(T1 + T2, R1 + R2) }, 'docs(plan)');
   commit(root, { 'src/a.js': '1', 'src/b.js': '1' }, 'feat: a b');

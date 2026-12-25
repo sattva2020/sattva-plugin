@@ -22,12 +22,22 @@ test('fastFiles: this file and every other *.test.mjs but SLOW; run-fast.mjs is 
   assert.deepEqual([...names].sort(), names);
 });
 
-test('package.json: both test scripts go through test-lock.mjs; npm test keeps its set; no dependencies', () => {
-  assert.match(pkg.scripts.test, /^node skills\/verify\/scripts\/test-lock\.mjs node --test /);
-  assert.ok(pkg.scripts.test.includes('test/*.test.mjs') && pkg.scripts.test.includes('--import ./test/feedback-off.mjs'));
-  assert.match(pkg.scripts['test:fast'], /^node skills\/verify\/scripts\/test-lock\.mjs node test\/run-fast\.mjs$/);
+test('package.json: the three test commands go through test-lock.mjs and test/run.mjs; no dependencies', () => {
+  assert.equal(pkg.scripts.test, 'node skills/verify/scripts/test-lock.mjs node test/run.mjs');
+  assert.equal(pkg.scripts['test:fast'], 'node skills/verify/scripts/test-lock.mjs node test/run.mjs --fast');
+  assert.equal(pkg.scripts['test:full'], 'node skills/verify/scripts/test-lock.mjs node test/run.mjs --all');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
+});
+
+test('run.mjs starts every file with test-env.mjs, which imports feedback-off.mjs', () => {
+  assert.ok(readFileSync(join(TEST, 'run.mjs'), 'utf8').includes("execArgv: ['--import', './test/test-env.mjs']"));
+  assert.match(readFileSync(join(TEST, 'test-env.mjs'), 'utf8'), /^import '\.\/feedback-off\.mjs';$/m);
+});
+
+test('CI runs on ubuntu, windows and macOS', () => {
+  const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  for (const os of ['ubuntu-latest', 'windows-latest', 'macos-latest']) assert.ok(ci.includes(os), os);
 });
 
 test('CI still runs the full npm test', () => {

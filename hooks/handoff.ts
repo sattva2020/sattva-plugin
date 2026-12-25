@@ -7,7 +7,7 @@ export type Thresholds = { soft: number; firm: number; last: number }
 export const MARKER = 'SATTVA HANDOFF READY'
 
 export const thresholdsFor = (window: number): Thresholds =>
-  window >= 500000 ? { soft: 350000, firm: 600000, last: 800000 } : { soft: 100000, firm: 150000, last: 170000 }
+  window >= 500000 ? { soft: 200000, firm: 350000, last: 600000 } : { soft: 100000, firm: 150000, last: 170000 }
 
 export const levelFor = (tokens: number | undefined, t: Thresholds): number =>
   tokens === undefined ? 0 : tokens >= t.last ? 3 : tokens >= t.firm ? 2 : tokens >= t.soft ? 1 : 0

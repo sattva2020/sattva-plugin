@@ -66,7 +66,7 @@
 - [ ] [With a plan: one criterion per clause of the plan's `Done means:` line, quoted, with the intent IDs it proves]
 - [ ] [Project-specific criterion]
 
-**Not testable manually** (intent lines with no manual check): [I-n — reason | none]
+**Not testable manually** (intent lines and past failures with no manual check): [I-n — reason | past failure (commit / note path) — reason | none]
 
 ---
 
@@ -81,5 +81,7 @@
 
 | Check     | Priority              |
 |-----------|-----------------------|
+| Full path: [first action → … → result] (or the line `Full path: none — [reason]`) | High |
+| Past failure: [what went wrong] ([commit / note path]) | High / Medium / Low |
 | [Check 1] | High / Medium / Low   |
 | [Check 2] | High / Medium / Low   |

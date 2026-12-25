@@ -8,17 +8,18 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import * as fb from '../skills/feedback/scripts/feedback.mjs';
+import { commitAll, initRepo } from './git-copies.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(root, 'skills/feedback/scripts/feedback.mjs');
 const tmp = () => mkdtempSync(join(tmpdir(), 'ks-sw-'));
 const envOf = (store, extra = {}) => {
-  const e = { ...process.env, SATTVA_FEEDBACK_DIR: store, ...extra };
+  const e = { ...process.env, SATTVA_FEEDBACK_DIR: store, CLAUDE_CONFIG_DIR: tmp(), ...extra }; // an empty settings dir: `signals` must not walk the real ~/.claude/projects
   for (const k of Object.keys(e)) if (/^(SATTVA_FEEDBACK$|CLAUDE_PLUGIN_OPTION_)/.test(k) && !(k in extra)) delete e[k];
   return e;
 };
 const g = (cwd, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always', ...a], { cwd, encoding: 'utf8' });
-const repo = () => { const d = tmp(); g(d, 'init', '-q'); writeFileSync(join(d, 'a.txt'), 'a'); g(d, 'add', '.'); g(d, 'commit', '-qm', 'init'); return d; };
+const repo = () => { const d = initRepo(tmp()); commitAll(d, { 'a.txt': 'a' }, 'init'); return d; };
 const records = (store) => {
   const out = [];
   for (const d of existsSync(store) ? readdirSync(store) : []) {
@@ -35,9 +36,7 @@ const cmdRow = (skill, task) => row({ type: 'user', message: { role: 'user', con
 // a task folder with a plan and a transcript that names it
 function world(task = '2026-11-15-sweep') {
   const cwd = repo(), store = tmp(), cfg = tmp();
-  mkdirSync(join(cwd, 'docs/sattva', task), { recursive: true });
-  writeFileSync(join(cwd, 'docs/sattva', task, 'plan.md'), '# Plan\nLevel: M · Mode: feature · Status: implementing\n');
-  g(cwd, 'add', '.'); g(cwd, 'commit', '-qm', 'plan');
+  commitAll(cwd, { [`docs/sattva/${task}/plan.md`]: '# Plan\nLevel: M · Mode: feature · Status: implementing\n' }, 'plan');
   mkdirSync(join(cfg, 'projects/x'), { recursive: true });
   const tr = join(cfg, 'projects/x/s0.jsonl');
   writeFileSync(tr, [cmdRow('implement', task), ...[1, 2, 3].flatMap((i) => [
@@ -276,7 +275,7 @@ test('P: every worktree of a repo shares one project — also for a bare repo, a
   const e = envOf(tmp());
   const src = repo();
   const bare = join(tmp(), 'bare.git');
-  assert.equal(spawnSync('git', ['clone', '-q', '--bare', src, bare], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync('git', ['clone', '-q', '--bare', src, bare], { cwd: tmpdir(), encoding: 'utf8' }).status, 0);
   const wtDir = tmp();
   assert.equal(g(bare, 'worktree', 'add', '-q', join(wtDir, 'wt1'), '-b', 'b1').status, 0);
   assert.equal(g(bare, 'worktree', 'add', '-q', join(wtDir, 'wt2'), '-b', 'b2').status, 0);
@@ -290,7 +289,7 @@ test('P: every worktree of a repo shares one project — also for a bare repo, a
   assert.notEqual(fb.projectDir(join(sup, 'm1'), e).name, fb.projectDir(sup, e).name);
 
   const sepTree = join(tmp(), 'sep'), sepGit = join(tmp(), 'sep.git');
-  assert.equal(spawnSync('git', ['init', '-q', `--separate-git-dir=${sepGit}`, sepTree], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync('git', ['init', '-q', `--separate-git-dir=${sepGit}`, sepTree], { cwd: tmpdir(), encoding: 'utf8' }).status, 0);
   writeFileSync(join(sepTree, 'a.txt'), 'a'); g(sepTree, 'add', '.'); g(sepTree, 'commit', '-qm', 'i');
   const sepwt = join(tmp(), 'sepwt');
   assert.equal(g(sepTree, 'worktree', 'add', '-q', sepwt, '-b', 'sb').status, 0);
@@ -357,7 +356,7 @@ test('P2: the project of a submodule or a repo with a separate git dir is its ch
   assert.ok(here(sub.path).endsWith('/m1'), sub.path);
   assert.ok(!/\.git/.test(sub.name), sub.name);
   const sepTree = join(tmp(), 'sep3'), sepGit = join(tmp(), 'sepB.git');
-  assert.equal(spawnSync('git', ['init', '-q', `--separate-git-dir=${sepGit}`, sepTree], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync('git', ['init', '-q', `--separate-git-dir=${sepGit}`, sepTree], { cwd: tmpdir(), encoding: 'utf8' }).status, 0);
   writeFileSync(join(sepTree, 'a.txt'), 'a'); g(sepTree, 'add', '.'); g(sepTree, 'commit', '-qm', 'i');
   const sepwt = join(tmp(), 'sep3wt');
   assert.equal(g(sepTree, 'worktree', 'add', '-q', sepwt, '-b', 'sb').status, 0);
@@ -366,7 +365,7 @@ test('P2: the project of a submodule or a repo with a separate git dir is its ch
   assert.equal(a.name, b.name, 'a worktree of it shares the folder');
   // a bare repo has no checkout: its worktrees still share one folder
   const bare = join(tmp(), 'bare.git');
-  assert.equal(spawnSync('git', ['clone', '-q', '--bare', repo(), bare], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync('git', ['clone', '-q', '--bare', repo(), bare], { cwd: tmpdir(), encoding: 'utf8' }).status, 0);
   const d = tmp();
   assert.equal(g(bare, 'worktree', 'add', '-q', join(d, 'w1'), '-b', 'x1').status, 0);
   assert.equal(g(bare, 'worktree', 'add', '-q', join(d, 'w2'), '-b', 'x2').status, 0);

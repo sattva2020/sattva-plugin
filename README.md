@@ -174,14 +174,15 @@ When the deadline is burning and tokens are not the issue: `/sattva:start --rush
 --rush`, L → `/sattva:intent --rush <idea>`). The plan header gets the line `Pace: rush`, and after Approve the chain
 implement → verify → fix → verify runs by itself, in the same turn: no `/clear`, no command from you until the verdict.
 
-- **What it does.** Every stage is a subagent on Opus with high effort that reads its stage's SKILL.md; the main
-  session only drives the chain. During implement the verifier judges finished tasks in a clean context (the early
+- **What it does.** Every stage is a subagent with high effort on the model of its stage (Opus for plan, check and review,
+  Sonnet for implement, verify and fix after verify) that reads its stage's SKILL.md; the main session only drives the chain. During implement the verifier judges finished tasks in a clean context (the early
   check, the `early` section of `agents/verifier.md`): its findings are fixed before the final verify and show up as
-  `early check` lines in `## Implementation notes`; the early check writes no `verify.md` and is not a verify run.
+  `early check` lines in `## Implementation notes`; the early check writes no `verify.md` and is not a verify run. After the
+  last task there is none: the final verify follows at once.
   Questions before Approve come in one batch; after Approve only a requirement conflict, a blocker for a human or an
   irreversible step asks, every other menu takes its Recommended option.
 - **What stays yours.** Signing the intent (L), Approve, accept, push, release, `/sattva:review`. On the third judged
-  FAIL the chain stops at the ceiling menu.
+  FAIL, or on the second when the runs do not converge, the chain stops at the ceiling menu.
 - **What does not change.** The final verify is full and as strict; the verifier stays independent; the Security gate
   and the push gate stay; one session per plan; your permission mode. There is no spending cap.
 - **A failure** (usage limit, a failed stage, a refused tool) → one line
@@ -195,6 +196,28 @@ implement → verify → fix → verify runs by itself, in the same turn: no `/c
   tasks it was 1.33× slower and 1.48× costlier, with 3 verify runs, the same as without rush. Rush does not cut machine
   time; what it saves is one command instead of several and no human wait between stages. In `claude -p` and CI run it
   with `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, or background stages are stopped after 10 minutes.
+
+## Agent mode
+
+Rush that starts earlier, at the plan, and that another session (an orchestrator) can start with a message. You sign only
+the intent; plan → check → Approve → implement → verify (→ fix → verify) then run by themselves.
+
+1. `/sattva:intent --agent <idea>` — the interview in one batch; the intent header gets `Pace: agent`.
+2. `/sattva:intent accept <path>` — your sign-off, typed in your own chat. A message from another session never signs an
+   intent.
+3. `/sattva:start --agent <path to intent.md>` — typed by you or sent by the orchestrator session.
+
+Approve is set only on a check `PASS`; after three check runs the chain stops with a question. Push, merge into the main
+branch, release, keys, payments, production and accepting unproven rows stay yours, and the push gate does not change.
+To stop: `Pace: normal` or `Status: abandoned` in the plan header, or the message "stop".
+
+## Orchestrator session
+
+In Desktop a session can start child sessions, one per task. `/sattva:sessions` sorts them when the app reports on them:
+finished ones are archived, unfinished ones get their next step, the rest wait for you with a reason. A task queue starts
+the next task when the branch it waits for is merged, with at most four live children. The orchestrator runs on Sonnet; from
+200k of context, or once a day, it passes its role to a new session with a summary. Its side panel shows what waits for
+you, what is working and what is ready to merge.
 
 ## What to run next
 
@@ -231,7 +254,7 @@ Gates apply only while there is an active plan. While it is `draft`, code edits 
 session a push to the work branch passes, since the cloud keeps work only on the remote; the default branch and a PR
 stay closed), and so do a PR, a merge or a write to the default branch through GitHub MCP tools; in a fix, committed tests are locked. Release steps (`## Release`) run after verify, each after your yes. To lift a gate:
 `Status: abandoned` in the plan or `SATTVA_GATES=off`. The automatic sort of child sessions (`/sattva:sessions`,
-run on the app's side-sessions event) has its own switch, `SATTVA_SESSIONS=off`. Task files live in `docs/sattva/<YYYY-MM-DD>-<slug>/`.
+run on the app's side-sessions event) and the hand-over of the orchestrator role have their own switch, `SATTVA_SESSIONS=off`. Task files live in `docs/sattva/<YYYY-MM-DD>-<slug>/`.
 
 **One session per plan.** `/sattva:implement` and `/sattva:fix` take the plan before their first edit: the owner
 record (worktree folder or cloud session, branch, stage, time) lives on the service branch `sattva/owners` and is
@@ -278,7 +301,7 @@ node skills/verify/scripts/dispatch.mjs review --base <oid> --head <oid> --json
 
 ## Agent feedback
 
-Off by default. Turn it on with the plugin option `feedback` (`/config` → plugin sattva → `feedback`) or `SATTVA_FEEDBACK=on`; `SATTVA_FEEDBACK=off` switches it off for good. When on, the chain skills (start, intent, plan, check, implement, verify, fix, review) end with a short self-report about the skill text itself — what was unclear, what they deviated from, what they guessed — and the chat gets one line. `/sattva:feedback` shows a summary of repeated problems across projects, and a read-only judge agent checks a task's reports against the traces of its work. Records stay on your machine in `~/.claude/sattva-feedback/` and are never sent anywhere; the agents are told to write no project code or secrets, and known secret patterns are masked on a best-effort basis, not as a guarantee.
+Off by default. Turn it on with the plugin option `feedback` (`/config` → plugin sattva → `feedback`) or `SATTVA_FEEDBACK=on`; `SATTVA_FEEDBACK=off` switches it off for good. When on, the chain skills (start, intent, plan, check, implement, verify, fix, review) can write a short self-report about the skill text itself — what was unclear, what they deviated from, what they guessed. They write it only when you ask with `/sattva:feedback report`, and the chat gets one line. `/sattva:feedback` shows a summary of repeated problems across projects, and on request (`/sattva:feedback judge`) a read-only judge agent checks a task's reports against the traces of its work. Records stay on your machine in `~/.claude/sattva-feedback/` and are never sent anywhere; the agents are told to write no project code or secrets, and known secret patterns are masked on a best-effort basis, not as a guarantee.
 
 ## Benchmarks
 
@@ -301,8 +324,9 @@ overall progress of this session and its child sessions, who waits for you, the 
 
 **Economy mode** (plugin option `economy`, off by default) runs each stage on the model that fits: Opus for judgement
 (grill, intent, plan, check, review, security, fix of a bug), Sonnet for execution (implement, verify, docs, fix after
-verify), Haiku for Explore subagents. The model only goes up, never down, and a model you picked by hand during a session
-is not touched. The band shows `economy · <model>`; `/sattva-economy off|on|status` works per session.
+verify), Haiku for Explore subagents. A stage you start sets the model: an Opus stage raises it, implement and fix after
+verify bring it back to Sonnet; a model you picked by hand during a session is not touched. With the option off, only an
+orchestrator session and the driver of an agent or rush chain run on Sonnet. The band shows `economy · <model>`; `/sattva-economy off|on|status` works per session.
 
 Every element, thresholds and the interface language option: [`docs/mod.md`](docs/mod.md).
 
@@ -355,6 +379,7 @@ its skills are replaced by Claude Code mechanisms and 6 are skipped; what was ta
 - Share how it went for you via the *Feedback* issue form or [Discussions](https://github.com/sattva2020/sattva-plugin/discussions).
 - Report vulnerabilities privately, see [`SECURITY.md`](SECURITY.md). Community rules: [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 - Version history: [`CHANGELOG.md`](CHANGELOG.md).
+
 ## License
 
 MIT, see [`LICENSE`](LICENSE). Parts derived from AI Factory 2.19.0 are MIT as well; see

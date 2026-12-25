@@ -25,8 +25,11 @@ later command in that fenced block; the sentence before it says whether the user
 Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+With a `Sattva: the orchestrator of this session is` line in the context, the `Next:` line is for that orchestrator,
+not for the user: the step it will send; an action only the owner may take goes on a line `владельцу: …` above it
+(`${CLAUDE_SKILL_DIR}/../sessions/references/ORCHESTRATOR.md` § 7).
 
-**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes before the closing summary — required, also on S (skill: `check`).
+**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes only when the owner asks, before the closing summary — never by itself (skill: `check`).
 
 **Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
 menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
@@ -52,7 +55,7 @@ text, without backticks. Link only a file you checked exists.
 
 ## Core idea
 
-(Cost: the first run — two Opus agents; a repeated run — only what changed in the plan, Step 2. The validator is
+(Cost: the first run — an Opus analyzer and a Sonnet validator; a repeated run — only what changed in the plan, Step 2. The validator is
 mandatory here; in upstream AI Factory it was the optional `+check`.)
 
 1. `sattva:analyzer` re-reads the codebase deeper than the planner did and lists findings.
@@ -99,6 +102,8 @@ Full run, named in `Run:` by the first reason that holds: `full` in the argument
 "no changes") · the intent id in the line differs from `git hash-object <intent>` (also none ↔ some) · the last verdict
 is FAIL and its report is not in this conversation. Otherwise **changes**.
 
+**`Pace: agent`** in the plan header (before the first `## `) — only then two of these reasons give way. (1) The intent id differs, `git cat-file -e <intent id>` succeeds and `## Implementation notes` has the `check run <M>` line whose `base <plan id>/<intent id>` equals the `base` of the old `Coverage:` line (`M` = its `run`) → **changes**, not full: `Run: <N> · changes since run <M> — intent re-signed`, and the analyzer also gets `Intent diff:` — `git -C <plan folder> diff -U0 --no-color <intent id> -- <intent>`, its `@@` headers and removed lines verbatim, added lines only as numbers. An `Intent diff:` with any changed line counts as something left: `Nothing changed since run <N>` does not apply. (2) The last verdict is FAIL and its report is not in this conversation, but that `check run <M>` line (matched by `base`) exists → its `carried:` list stands for the report. A failed command or no such line → the full run, as above. `N` is counted as below, 1 after an intent change.
+
 `M` = `run` in the old line. `N` = `M` + 1; 1 when the line has no `run`, the intent changed, or the plan was approved
 since (`Status:` in `git cat-file -p <plan id>` is `draft`, in the plan now it is not; with no snapshot approval cannot
 be proved, so `M` + 1).
@@ -122,7 +127,8 @@ Called from `/sattva:plan` → `### When a new run is needed` (Step 5) says firs
 Launch one agent: `subagent_type: "sattva:analyzer"`. Its prompt names, as absolute paths: the plan, the intent (or
 "none"), the rule files, the request (or "none"), whether memlab MCP tools are available in this session, and the instructions `${CLAUDE_SKILL_DIR}/references/ANALYZE.md` ("read it completely and
 follow it"). It returns findings `F1…` (groups `missing`, `improvements`, `removals`, `out_of_scope`, `intent-gap`,
-`goal-drift`, `rule-violation`), dependency lines `D1…`, and the `I-n status:` lines.
+`goal-drift`, `rule-violation`), dependency lines `D1…`, and the `I-n status:` lines. With `Pace: agent` in the plan header the prompt also has the line `Pace: agent`, and `Intent diff:` when (1) above holds.
+Its `Notes:` line, if any (`Review Focus absent` on an older plan, or `Assumptions absent`), goes into `Notes:` of the report; it is not a finding.
 
 If the analyzer fails or returns nothing: print `FAIL: analyzer failed (<reason>)` and stop — a check with no analysis
 is not a PASS.
@@ -139,6 +145,7 @@ headings. The group is always the original one; a differing `Group:` makes the b
 - `keep` → unchanged. `modify` → replace the text with `Modified-text`, adjusted += 1. `drop` → remove, hidden += 1.
 - `Carried C<n>: open` → back into the report in its own group, not sent to the validator; `fixed` → Notes; no line →
   `open`. An item with `Narrows:` stays in its group; the validator may `modify` or `drop` it (check 8c).
+- `Pace: agent`: a `Late: yes` line of the analyzer's item stays on it after `keep` or `modify`.
 
 Failure modes:
 - a block is malformed (no heading, no `Verdict`, unknown token, `modify` without `Modified-text`, group changed) → treat
@@ -205,6 +212,8 @@ I-n it counts 0.5 and the ordinary rule decides); otherwise `FAIL`. A kept `goal
 "The plan delivers <Y>, you asked for <X>" — the fix is `/sattva:intent`, not a plan edit. With no intent: drop the I-n lines and write
 `Coverage: n/a · verdict:` by the other two conditions.
 
+**`Pace: agent` — late findings.** A kept `rule-violation` or `improvements` item with `Late: yes` does not hold FAIL and is not part of Apply, unless the rule it breaks speaks of money (payments, prices, spending), publishing (push, release, deploy, a post) or rights (permissions, access, the owner's sign-off): such a finding holds FAIL as any other. A late item that does not hold FAIL stays in its group, marked `(late → ## Risks)`; Step 5 writes it to `## Risks`; a late item that holds FAIL loses `Late: yes` and is applied like any other. `intent-gap`, `goal-drift` and `Narrows` are never late.
+
 No findings at all: `Plan looks solid — no significant gaps.` plus the I-n lines and the Coverage line.
 
 A finding with a `Narrows:` line leaves its group for `#### ✂️ Narrows the intent (N decisions)`: one line per decision,
@@ -222,7 +231,7 @@ Only after the user's answer on this run's findings, edit the plan with `Edit`, 
 - missing: add `- [ ] N. …` in the right place (before the first task that depends on it);
 - numbering: whole numbers only (never `5a`: verify reads only `- [ ] N.`). A `[x]` in the plan → new tasks go to the end,
   no renumbering, no edit of `[x]`; otherwise insert in place and renumber, with the references in `Depends on`,
-  Reconciliation, Risks, Commit Plan, Release. A reference to a removed task in `[x]` tasks and Implementation notes stays;
+  Reconciliation, Risks, Commit Plan, Release. The `Task <n>` of a `## Review Focus` line is renumbered too. So are the `Task <n>` and `Row <k>` in `## Assumptions` and `## Pre-mortem`. A reference to a removed task in `[x]` tasks and Implementation notes stays;
 - check paths, commands and names from a suggested edit or `Modified-text` against the repository before inserting them;
 - never write a `## Debt` line (only `/sattva:verify accept` and release mode do): a known limit goes to `## Risks`;
 - removals / out_of_scope: delete the task, renumber by the numbering rule above, fix the references;
@@ -230,10 +239,13 @@ Only after the user's answer on this run's findings, edit the plan with `Edit`, 
 - intent-gap: add the delivering task or the proving check, and a row in `## Requirements Reconciliation`
   (`| Decision | Source | Verification evidence |`, Source = `intent — I-n`);
 - rule-violation: change the step so it obeys the rule; update the `Project rules check:` line;
-- keep Reconciliation, Risks and Commit Plan in step with the tasks (≥5 tasks → a Commit Plan must exist);
+- keep Reconciliation, `## Review Focus` with its `Focus:` lines, `## Assumptions`, `## Pre-mortem`, Risks and Commit Plan in step with the tasks (≥5 tasks → a Commit Plan must exist);
 - Narrow → `/sattva:intent` does it (check never edits the intent). Keep → `## Risks` gets `I-n stays in full — narrowing
   declined <date>`, and the finding becomes an `intent-gap` item of this step: show the task or check that delivers I-n in
   full, add it only after the answer; not added → the finding stays carried.
+- `Pace: agent` — late items that do not hold FAIL (Step 4): no plan edit; one `## Risks` line each, `Open after run <N>: late — <group> — <rule path:line | —> — <finding> — Task <n>`.
+- `Pace: agent` — sweep of the class, after this run's edits and before the Coverage line, in this context, no agents: for each `rule-violation` edited — the same rule over every task of the plan, the text just written included (a rule a path, import or pattern can express: the Grep of `references/ANALYZE.md` 3.6 over the task lines and the files they name; otherwise read each task whose `files:` the rule's `paths:` match); for each `intent-gap` edited, and each Keep item — the written text against the same I-n and against every I-n whose Reconciliation row names the edited task: a path, branch, flag or case the text adds gets its own check in that task and is held against every I-n line that speaks of it. What it finds is fixed in this Step 5, as an edit of this run. One line per finding under the refinement summary: `Swept F<n> — <rule path:line | I-n> — tasks <list> — clean | fixed Task <k>, …`.
+- `Pace: agent` — run record: after the Coverage line, one line in `## Implementation notes`: `- <YYYY-MM-DD> check run <N> — verdict <PASS|FAIL> — base <plan id>/<intent id|none> — carried: C1 <group> · <anchor> · <text>; … | none` — what Step 2 of the next run carries, as this run leaves it. It is not an edit (Step 2).
 
 Finally write — or replace — the line `Coverage: <covered>/<total> = <p>% (partial counts 0.5) · verdict: <PASS|FAIL> ·
 <date> · run <N> · base <plan id>/<intent id|none>` directly after the `Project rules check:` line (`run` and `base` of this
@@ -273,6 +285,7 @@ The only place of these conditions; `## After the report` and `/sattva:plan` ref
   `/sattva:intent`, only then a run. intent.md updated → check itself starts a full run with `run 1`, even with no other
   edits; the intent still waits for the user → no run, `Next:` names `/sattva:intent <path>`, no limit menu; the user
   refuses to narrow → the answer counts as "Keep I-n as it is", the other edits follow the rules above.
+- `Pace: agent`: the run after the intent update is the changes run of Step 2 (`intent re-signed`) when its conditions hold, still `run 1`; otherwise the full one.
 - An edit outside check that needs a run → ` · not re-checked`, replacing ` · open items in Risks — accepted by the user …`
   too (his consent was for the earlier plan). An edit that needs none leaves the line as it is.
 

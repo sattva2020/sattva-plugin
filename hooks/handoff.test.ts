@@ -13,14 +13,14 @@ test('the cache counts as cold after 55 minutes and from 30k of context', async 
   expect(coldText(56 * min, 40000, 'de')).toContain('(vor 56 min)')
 })
 
-test('thresholds follow the window: 350k/600k/800k from 500k, 100k/150k/170k below', async () => {
-  expect(thresholdsFor(1000000)).toEqual({ soft: 350000, firm: 600000, last: 800000 })
+test('thresholds follow the window: 200k/350k/600k from 500k, 100k/150k/170k below', async () => {
+  expect(thresholdsFor(1000000)).toEqual({ soft: 200000, firm: 350000, last: 600000 })
   expect(thresholdsFor(200000)).toEqual({ soft: 100000, firm: 150000, last: 170000 })
 })
 
 test('levels at the borders', async () => {
   const t = thresholdsFor(1000000)
-  expect([349999, 350000, 600000, 800000].map((n) => levelFor(n, t))).toEqual([0, 1, 2, 3])
+  expect([199999, 200000, 350000, 600000].map((n) => levelFor(n, t))).toEqual([0, 1, 2, 3])
   expect(levelFor(undefined, t)).toBe(0)
   expect(kTokens(360000)).toBe('360k')
   expect(kTokens(1000000)).toBe('1M')

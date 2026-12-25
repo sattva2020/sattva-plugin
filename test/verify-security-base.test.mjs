@@ -1,12 +1,13 @@
 // `collect.mjs --base` and the base of /sattva:security (plan verify-infra, Task 5).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findBase, git } from '../skills/verify/scripts/collect.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const COLLECT = join(ROOT, 'skills', 'verify', 'scripts', 'collect.mjs');
@@ -15,17 +16,11 @@ const plan = '# Plan: x\n\nLevel: M · Mode: feature · Status: implementing\nSe
 const roots = [];
 after(() => roots.forEach((r) => { try { rmSync(r, { recursive: true, force: true }); } catch { /* Windows file locks */ } }));
 
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg);
-  return git(root, 'rev-parse', 'HEAD');
-}
 const merge = (root, ref) => git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '--no-edit', ref);
 function repo() {
   const root = mkdtempSync(join(tmpdir(), 'ks-secbase-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x' }, 'start');
   return root;
 }

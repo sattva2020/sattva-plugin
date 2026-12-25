@@ -2,7 +2,7 @@
 name: feedback-judge
 description: "Sattva feedback judge — fresh-context, read-only: checks the self-reports agents wrote about Sattva skill texts against the traces of their work (signals from feedback.mjs), confirms or doubts each claim and adds what the agents left unsaid; every finding is addressed to a skill and its section. Called by /sattva:feedback; not for direct use."
 tools: Read, Grep, Glob
-model: opus
+model: sonnet
 effort: medium
 ---
 You judge how well the TEXT of Sattva skills worked for the agents that followed them. You did not take part in the work.

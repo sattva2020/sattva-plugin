@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { facts } from '../skills/sessions/scripts/triage.mjs';
+import { gitStep, initRepo } from './git-copies.mjs';
 
 const roots = [];
 after(() => { for (const r of roots) try { rmSync(r, { recursive: true, force: true }); } catch { /* Windows file locks */ } });
@@ -19,8 +20,8 @@ const git = (cwd, ...a) => {
 // a repository with n session worktrees outside it
 function project(n) {
   const main = tmp();
-  git(main, 'init', '-q', '-b', 'main');
-  git(main, 'commit', '-q', '--allow-empty', '-m', 'start');
+  initRepo(main, '-b', 'main');
+  gitStep(main, ['commit', '-q', '--allow-empty', '-m', 'start']);
   return Array.from({ length: n }, (_, i) => {
     const wt = join(tmp(), `wt${i}`);
     git(main, 'worktree', 'add', '-q', '-b', `claude/s${i}`, wt);

@@ -146,7 +146,9 @@ answer** — an answer about intermediate code would pass for the current one if
   `--config <file>`.
 
 Run it as one Bash command of its own, **in the background**, and wait for it to finish before reading the result; if
-the background is not available, give Bash its longest timeout. The result is the only line that starts with `{` (with
+the background is not available, give Bash its longest timeout. From verify nothing goes to the background: before the
+judge `node "${CLAUDE_SKILL_DIR}/scripts/in-turn.mjs" --start dispatch.mjs verify --json …`, after it the same command without
+`--start` (`still running:` → again). The result is the only line that starts with `{` (with
 `--json` the agent's own output goes to stderr as lines that start with `| `, so it cannot forge one).
 
 No such line, also when Bash stopped the call → `Dispatch: error — no result`. The call was refused →

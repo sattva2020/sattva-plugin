@@ -1,4 +1,4 @@
-// handoff-and-finish: the handoff rule in the five agents, ordinary obstacles and their boundaries in implement and fix,
+// handoff-and-finish: the handoff rule in the six agents, ordinary obstacles and their boundaries in implement and fix,
 // `BLOCKED: … — tried: …`, implement stops only for a reason and opens its report with the outcome; and the three
 // parsers (gate, triage, collect) read the new BLOCKED line as before.
 import { test, after } from 'node:test';
@@ -22,11 +22,12 @@ const FIX = 'skills/fix/SKILL.md';
 const FORMAT = 'skills/plan/references/PLAN-FORMAT.md';
 const GATE = 'hooks/gate.mjs';
 
-test('I-1 handoff: one rule line in each of the five agents, output format anchors intact', () => {
+test('I-1 handoff: one rule line in each of the six agents, output format anchors intact', () => {
   const anchors = {
     analyzer: 'Return only the findings and the `I-n status:` lines',
     validator: 'Output one `### Item N` block per input item',
     'review-validator': 'Output one `### Item N (section: …)` block per input item',
+    'fix-reader': '## Output (exactly this shape)',
     verifier: '## Output (exactly this shape)',
     'feedback-judge': '`<cause> | <source> | <skill> § <section> | <class> | <text> | evidence: <the trace>`',
   };

@@ -26,6 +26,9 @@ later command in that fenced block; the sentence before it says whether the user
 Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+With a `Sattva: the orchestrator of this session is` line in the context, the `Next:` line is for that orchestrator,
+not for the user: the step it will send; an action only the owner may take goes on a line `владельцу: …` above it
+(`${CLAUDE_SKILL_DIR}/../sessions/references/ORCHESTRATOR.md` § 7).
 
 **Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
 menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
@@ -133,12 +136,20 @@ When a plan exists, QA is judged against what was asked, not only against the di
 
 Without a plan there is nothing to cite — the cases are grounded in the diff alone; say so in the summary.
 
+**With or without a plan**, the cases also hold:
+
+- **past failures** — what already broke in the changed files, taken from their fix commits and the project's notes: a case
+  `Covers: past failure (<commit | note path>)` for each (`references/CHANGE-SUMMARY.md`, Step 2a);
+- **the full path** — at least one High-priority case that walks the user's path from its first action to the result they came
+  for (`references/TEST-PLAN.md`, Step 5). The change has no such path → one line with the reason.
+
 ### Step 4 — Final report
 
 ```text
 QA: <change-summary | test-plan | test-cases | all> · input: <plan | ref | staged | working> · folder: <qa_dir>
 Saved: <files written>
 Covers: <n> of <m> intent lines (I-n) · Done means: <n clauses covered of m | no plan> · Debt: <n of m open lines covered | none>
+Past failures: <n of m found have a case | none found — where you looked> · Full path: <TC-… | none — reason>   ← before the test-cases stage: <m found> · <in the plan | not decided yet>
 Blocked on me: <missing change context, decisions only the user can take | none>
 Next: run the cases with `/sattva:qa-check human` or `/sattva:qa-check agent`. Context is heavy — suggest `/clear`.
 ```

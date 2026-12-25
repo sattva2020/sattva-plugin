@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STAGE_MODEL, AGENT_MODEL, stageOfPrompt, stageOfSkill, stageOfRead, nextLevel, decideModel, isOrchestratorCall, agentModel } from '../hooks/economy.ts';
+import { STAGE_MODEL, AGENT_MODEL, stageOfPrompt, stageOfSkill, stageOfRead, nextLevel, decideModel, pickerShown, isOrchestratorCall, isAgentStart, isOrchSignal, agentModel } from '../hooks/economy.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const frontModel = (file) => /^model:\s*(\S+)/m.exec(readFileSync(file, 'utf8').split('\n---')[0])?.[1];
@@ -59,21 +59,32 @@ test('stage from a Read of SKILL.md: normalised, inside the plugin root only', (
   assert.equal(stageOfRead('C:/p/sattva/skills/plan/references/X.md', root), undefined);
 });
 
-test('level: the first stage sets it, one climb sonnet to opus, never down', () => {
-  const run = (stages) => {
-    let l;
-    return stages.map((s) => (l = nextLevel(l, s)));
-  };
-  assert.deepEqual(run(['implement', 'plan', 'implement']), ['sonnet', 'opus', 'opus']);
-  assert.deepEqual(run(['plan', 'implement', 'verify']), ['opus', 'opus', 'opus']);
-  assert.deepEqual(run(['start', 'plan']), [undefined, 'opus']); // start has no model of its own
+const run = (stages) => {
+  let l;
+  return stages.map((s) => (l = nextLevel(l, s)));
+};
+
+test('defect 21.12: plan → implement in one session runs implement on sonnet', () => {
+  assert.deepEqual(run(['plan', 'implement']), ['opus', 'sonnet']);
+  assert.deepEqual(run(['plan', 'fix-verify']), ['opus', 'sonnet']);
+  assert.deepEqual(run(['plan', 'verify']), ['opus', 'opus']); // only implement and fix-verify go down (I-11)
+  assert.deepEqual(run(['plan', 'docs']), ['opus', 'opus']);
 });
 
-test('a repeated verify FAIL never raises the level (I-12), nested skill calls do not either (F1)', () => {
+test('level: the first stage sets it; a top-level opus stage raises, implement brings it back', () => {
+  assert.deepEqual(run(['implement', 'plan', 'implement']), ['sonnet', 'opus', 'sonnet']);
+  assert.deepEqual(run(['plan', 'implement', 'verify']), ['opus', 'sonnet', 'sonnet']);
+  assert.deepEqual(run(['start', 'plan']), [undefined, 'opus']); // start has no model of its own
+  assert.equal(nextLevel('opus', 'start'), 'opus');
+});
+
+test('a repeated verify FAIL never raises the level (I-12), nested skill calls never change it (F1, I-3 of 2026-12-21)', () => {
   let l;
   for (const s of ['implement', 'verify', 'fix-verify', 'verify', 'fix-verify']) l = nextLevel(l, s);
   assert.equal(l, 'sonnet');
   assert.equal(nextLevel('sonnet', 'security', true), 'sonnet'); // verify calls /sattva:security
+  assert.equal(nextLevel('opus', 'implement', true), 'opus'); // a nested implement does not lower it
+  assert.equal(nextLevel('opus', 'fix-verify', true), 'opus');
   assert.equal(nextLevel(undefined, 'security', true), 'opus'); // an empty level still takes the first stage
 });
 
@@ -86,11 +97,24 @@ test('decideModel: off switch, picker pin and plain chats leave the session alon
   assert.equal(decideModel({ ...on, off: true }), undefined);
   assert.equal(decideModel({ ...on, pinned: true }), undefined);
   assert.equal(decideModel({ economy: true }), undefined); // no stage yet: a plain chat
+  assert.equal(pickerShown('sonnet', 'claude-opus-5-5'), 'opus'); // the band names the picker when the step differs (F1)
+  assert.equal(pickerShown('opus', 'claude-sonnet-5-5[1m]'), 'sonnet');
+  assert.equal(pickerShown('sonnet', 'claude-sonnet-5-5'), '');
+  assert.equal(pickerShown('sonnet', 'default'), ''); // an unknown picker string gives no pair
+  assert.equal(pickerShown('sonnet', ''), '');
+  assert.equal(pickerShown(undefined, 'claude-opus-5-5'), '');
 });
 
-test('orchestrator goes to sonnet only from an empty level, never down from opus', () => {
+test('orchestrator and agent driver stay on sonnet, with or without the option (defect 21.12)', () => {
   assert.equal(decideModel({ economy: true, orchestrator: true }), 'sonnet');
-  assert.equal(decideModel({ economy: true, orchestrator: true, level: 'opus' }), 'opus');
+  assert.equal(decideModel({ economy: true, orchestrator: true, level: 'opus' }), 'sonnet');
+  assert.equal(decideModel({ economy: false, orchestrator: true }), 'sonnet');
+  assert.equal(decideModel({ economy: false, driver: true, level: 'opus' }), 'sonnet');
+  assert.equal(decideModel({ economy: false, orchestrator: true, pinned: true }), undefined); // the picker wins (F5)
+  assert.equal(isAgentStart('/sattva:start --agent docs/x/intent.md'), true);
+  assert.equal(isAgentStart('/sattva:start fix it'), false);
+  assert.equal(isOrchSignal('<side-sessions-event>…'), true);
+  assert.equal(isOrchSignal('hello'), false);
   assert.equal(isOrchestratorCall('mcp__ccd_session__start_session', { prompt: '/sattva:implement plan.md' }), true);
   assert.equal(isOrchestratorCall('mcp__ccd_session__start_session', { prompt: 'fix my printer' }), false); // I-10
   assert.equal(isOrchestratorCall('Bash', { prompt: '/sattva:plan' }), false);

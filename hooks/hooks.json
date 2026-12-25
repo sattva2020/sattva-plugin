@@ -1,5 +1,5 @@
 {
-  "description": "Sattva gates: no code edits while the active plan is draft; no edits to existing tests during a fix; Stop reminder while plan tasks are open; no push/PR before /sattva:verify, also through GitHub MCP tools (a cloud session may push its work branch). Off: SATTVA_GATES=off. On a side-sessions event, asks the model for /sattva:sessions (not a gate). Off: SATTVA_SESSIONS=off. Agent feedback (off by default, plugin option `feedback`; `SATTVA_FEEDBACK=off`): SessionStart adds the self-report instruction.",
+  "description": "Sattva gates: no code edits while the active plan is draft; no edits to existing tests during a fix; Stop reminder while plan tasks are open; no push/PR before /sattva:verify, also through GitHub MCP tools (a cloud session may push its work branch); a rush stage does not start while the human gave two different answers to its question, or with Answer lines that are not copied verbatim from the answer. Off: SATTVA_GATES=off. On a side-sessions event, asks the model for /sattva:sessions (not a gate). Off: SATTVA_SESSIONS=off. Agent feedback (off by default, plugin option `feedback`; `SATTVA_FEEDBACK=off`): SessionStart adds the self-report instruction.",
   "hooks": {
     "SessionStart": [
       {
@@ -32,6 +32,19 @@
       },
       {
         "matcher": "^mcp__.+__(create_pull_request|merge_pull_request|push_files|create_or_update_file|delete_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(Agent|Task)$",
         "hooks": [
           {
             "type": "command",

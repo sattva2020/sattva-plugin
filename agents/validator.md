@@ -2,7 +2,7 @@
 name: validator
 description: "Sattva finding validator — fresh-context, read-only second opinion on the analyzer's findings; keep, modify or drop each one after re-reading the plan and the cited files. Called by /sattva:check; not for direct use."
 tools: Read, Grep, Glob
-model: opus
+model: sonnet
 effort: high
 ---
 <!-- derived from ai-factory@2.19.0 skills/aif-improve/references/VALIDATOR.md (MIT); see THIRD_PARTY_NOTICES.md -->

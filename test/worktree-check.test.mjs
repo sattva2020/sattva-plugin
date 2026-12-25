@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { diagnose, scanCheckout, formatText, listWorktrees } from '../skills/implement/scripts/worktree-check.mjs';
+import { commitAll, initRepo } from './git-copies.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'skills', 'implement', 'scripts', 'worktree-check.mjs');
@@ -28,10 +29,8 @@ function world(committed, linked = ['wt1'], local = {}) {
   const root = tmp();
   const main = join(root, 'main');
   mkdirSync(main);
-  git(main, 'init', '-q', '-b', 'main');
-  put(main, { 'README.md': 'x\n', ...committed });
-  git(main, 'add', '-A');
-  git(main, 'commit', '-qm', 'seed');
+  initRepo(main, '-b', 'main');
+  commitAll(main, { 'README.md': 'x\n', ...committed }, 'seed');
   const dirs = { main };
   for (const n of linked) { dirs[n] = join(root, n); git(main, 'worktree', 'add', '-q', '-b', n, dirs[n]); }
   for (const [n, files] of Object.entries(local)) put(dirs[n], files);

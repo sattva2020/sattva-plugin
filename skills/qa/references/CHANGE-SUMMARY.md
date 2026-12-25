@@ -65,6 +65,27 @@ You, not the agents, draw the conclusions: what business logic actually changed;
 dependent code could be affected; what integration points are at risk;
 which findings are confirmed by code/diff evidence and which are assumptions.
 
+## Step 2a: Past Failures of the Module
+
+Collect what already broke in the changed files, from two sources:
+
+- **Fix commits:** `git log --no-merges -i -E --grep='^(fix|hotfix|bugfix|revert)' --format='%h %ad %s' --date=short -- <changed files>`
+  (for a renamed file add its old path; leave out files nearly every change touches: changelog, lock, version and generated
+  files). No hits, or the project words its fixes differently → read the subjects of the last 50 commits of these files and pick
+  the fixes by meaning. When the subject does not say what went wrong, open the commit with `git show`. A fix made inside the
+  change under test counts too: that failure has already happened once.
+- **Notes:** Grep the changed file, module and feature names in the project's records — `docs/postmortems`, `docs/notes`,
+  `docs/adr`, `docs/decisions`, `docs/sattva/*/plan.md` with `Mode: fix` (`## Root cause`) and the other places
+  under `docs/` that `CLAUDE.md` names; nothing outside `docs/`.
+
+Write each failure into "Past failures" of the summary: what went wrong as the user or the data saw it, what is expected now, and
+its source — the commit or the note path. Several commits about one failure are one row; a fix the user and the data never felt
+(tests, lint, wording of comments) is no row. More than 10 rows → keep the 10 with the worst consequences or closest to the
+changed lines, and say how many were left out.
+
+A failure without a source does not go in: no guesses and no typical bugs of such modules. No git history → search the
+notes only. Nothing found in either source → one line, `none found`, with where you looked.
+
 ## Step 3: Risk Analysis
 
 For each changed component, assess:

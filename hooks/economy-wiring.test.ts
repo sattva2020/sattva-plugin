@@ -113,7 +113,7 @@ test('start → plan raises to opus', ON, async ($, on) => {
   expect(seen.at(-1)).toBe('opus')
 })
 
-test('a menu pick after implement raises to opus; verify → menu → fix stays sonnet', ON, async ($, on) => {
+test('a menu pick after implement raises to opus; verify → menu → fix stays sonnet; a menu pick of implement after opus goes back to sonnet, a nested one does not', ON, async ($, on) => {
   const w = world(on)
   const seen = steps(on)
   on('tool.call', () => ({ deny: 'test' }))
@@ -130,6 +130,15 @@ test('a menu pick after implement raises to opus; verify → menu → fix stays 
   expect(seen.at(-1)).toBe('sonnet')
   await $.tool.call({ tool: 'AskUserQuestion', questions: [] } as any)
   await read($, 'plan')
+  await step($)
+  expect(seen.at(-1)).toBe('opus')
+  await $.tool.call({ tool: 'AskUserQuestion', questions: [] } as any)
+  await read($, 'implement')
+  await step($)
+  expect(seen.at(-1)).toBe('sonnet') // a menu pick of implement after opus: the human's choice, back to sonnet (F3)
+  w.id = 's3'
+  await $.prompt.submit({ text: '/sattva:plan p' } as any)
+  await read($, 'implement') // no question in between: a nested start, the level stays
   await step($)
   expect(seen.at(-1)).toBe('opus')
 })
@@ -153,17 +162,26 @@ test('picker: a skill command does not pin (session.model stays the pick); a pic
   expect(seen.at(-1)).toBe('claude-sonnet-5-5') // the step's own model: not substituted
 })
 
-test('option off: no command, no substitution, no store, no spawn change', OFF, async ($, on) => {
+test('option off: no command, no substitution, no store, no spawn change until a rush stage starts (I-12)', OFF, async ($, on) => {
   const store: Record<string, unknown> = {}
   const commands: string[] = []
   world(on, { commands, store })
   const seen = steps(on)
+  const models: (string | undefined)[] = []
+  on('agent.spawn', ($: any, e: any) => {
+    models.push(e.model)
+    return { deny: 'test' }
+  })
   await $.session.start({ cwd: 'E:/proj' } as any)
   await $.prompt.submit({ text: '/sattva:plan x' } as any)
   await step($)
   expect(seen.at(-1)).toBe('claude-sonnet-5-5')
   expect(commands).not.toContain('sattva-economy')
   expect(JSON.stringify(store)).not.toContain('economy:')
+  await $.agent.spawn({ description: 'd', subagentType: 'general-purpose', prompt: 'Sattva rush stage: implement · p', model: 'opus' } as any).catch(() => undefined)
+  expect(models).toEqual(['sonnet'])
+  await step($)
+  expect(seen.at(-1)).toBe('sonnet') // the main session is a chain driver from here on (defect 21.12)
 })
 
 test('child sessions: implement and fix-verify children get sonnet; others and forks are untouched', ON, async ($, on) => {

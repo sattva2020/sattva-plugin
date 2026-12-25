@@ -4,28 +4,24 @@
 // files in the build / lint command, the tool's output).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { collect, findBase, git } from '../skills/verify/scripts/collect.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const PLAN = 'docs/sattva/2026-10-18-x/plan.md';
 const VERIFY = 'docs/sattva/2026-10-18-x/verify.md';
 const P = 'src/__tests__/a.test.js';
 const roots = [];
 after(() => { for (const r of roots) try { rmSync(r, { recursive: true, force: true }); } catch { /* Windows file locks */ } });
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg);
-}
 // a line that still names a path outside a backtick span
 const bare = (out, re = /src\/__tests__\/a\.test\.js/) => out.split('\n').filter((l) => re.test(l.replace(/``.*?``|`[^`]*`/g, '')));
 
 test('verify paths: every path collect composes for verify.md is in backticks', () => {
   const root = mkdtempSync(join(tmpdir(), 'ks-ticks-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x', 'docs/architecture.md': '- MUST NOT: ui imports db — check: `grep -n "from \'db\'"`\n' }, 'start');
   commit(root, { [PLAN]: '# Plan: x\n\nLevel: M · Mode: feature · Status: implementing\nSettings: tests — no\n\n## Tasks\n- [ ] 1. a — files: src/ — check: x\n' }, 'docs(plan)');
   commit(root, { [P]: "import x from 'db'\n" }, 'feat');
@@ -55,7 +51,7 @@ test('verify paths: every path collect composes for verify.md is in backticks', 
 test('verify paths: check command lines and their output put changed file paths in backticks', () => {
   const root = mkdtempSync(join(tmpdir(), 'ks-ticks-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x', 'pyproject.toml': '[tool.ruff]\nline-length = 100\n' }, 'start');
   commit(root, { [PLAN]: '# Plan: x\n\nLevel: M · Mode: feature · Status: implementing\nSettings: tests — no\n\n## Tasks\n- [ ] 1. a — files: pkg/ — check: x\n' }, 'docs(plan)');
   commit(root, { 'pkg/__init__.py': 'def (:\n' }, 'feat'); // a syntax error: py_compile, if present, fails and prints the path

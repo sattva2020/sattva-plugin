@@ -2,27 +2,22 @@
 // verify.md's history across the rename: the diff base and the run history stay what they were before the move.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { findBase, history, git } from '../skills/verify/scripts/collect.mjs';
 import { pace } from '../skills/implement/scripts/rush.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const roots = [];
 after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
 
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', msg);
-  return git(root, 'rev-parse', 'HEAD');
-}
 const verify = (verdict) => `# Verify: x\nDate: 2026-11-20 · Base: b · Verdict: ${verdict}\n## Checks\ncost: verify+fix n/a\n## Report\nTask 1 — ${verdict === 'FAIL' ? 'wrong' : 'ok'} — a.js:1\n`;
 
 function movedRepo() {
   const root = mkdtempSync(join(tmpdir(), 'ks-follow-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x' }, 'start');
   const old = 'docs/keystone/2026-11-20-x';
   // the plan commit also touches a file outside the task folder → base = P^ (the rule the rename used to hit wrongly)
@@ -48,7 +43,7 @@ test('after the folder move, the base without a given ref is the one before the 
 test('after the folder move, Pace: rush added after approval is still seen as added after approval', () => {
   const root = mkdtempSync(join(tmpdir(), 'ks-follow-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   const old = 'docs/keystone/2026-11-20-y/plan.md';
   const head = (extra) => `# Plan: y\n\nLevel: M · Mode: feature · Status: approved\n${extra}Settings: tests — yes\n\n## Original Request\nx\n`;
   commit(root, { [old]: head('') }, 'docs(plan): approved');

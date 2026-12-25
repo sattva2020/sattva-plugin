@@ -24,8 +24,11 @@ later command in that fenced block; the sentence before it says whether the user
 Never end on a caveat or an open-ended question. A path in that command must open
 from the session's working directory, because the next session (after `/clear`) starts there: a file inside it →
 its path relative to it; a file you wrote in another repository or folder (after `cd`) → its absolute path.
+With a `Sattva: the orchestrator of this session is` line in the context, the `Next:` line is for that orchestrator,
+not for the user: the step it will send; an action only the owner may take goes on a line `владельцу: …` above it
+(`${CLAUDE_SKILL_DIR}/../sessions/references/ORCHESTRATOR.md` § 7).
 
-**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes before the closing summary — required, also on S (skill: `implement`).
+**Feedback.** If the context has a `Sattva feedback: on` line, write the self-report it describes only when the owner asks, before the closing summary — never by itself (skill: `implement`).
 
 **Choice at the end (menu).** When the stage leaves more than one sensible next step, end with one AskUserQuestion
 menu instead of a single command, as AI Factory does: 2–4 options, the recommended one first with `(Recommended)`,
@@ -70,6 +73,9 @@ Keep going without asking while the next step needs no human decision; stop only
      external or hard-to-undo step (merge into main, push, deploy, a production job or migration) needs an explicit yes
      right before it (AskUserQuestion, one step per question); a smoke check only the human can do becomes
      `BLOCKED: needs the human`. Tick each `R<n>` after its check passes and commit the ticks as `docs(release): <slug>`.
+     With `full run — once` in `Settings:` the step that merges into `main` is checked in the folder of `main`:
+     `node "${CLAUDE_SKILL_DIR}/../verify/scripts/in-turn.mjs" collect.mjs <plan> --tests` — the same code →
+     `full run: … → pass (counted: …)`, nothing is run; `main` changed → one more full run. Quote the line in the report.
      Rows with `proved by R<n>` in their Reconciliation evidence cell: the check passed → append
      `` — proved <YYYY-MM-DD>: `<check output line>` `` to that cell (the output in backticks, so a `|` in it does not
      split the table row) and close an open `## Debt` line with the same row id
@@ -85,7 +91,7 @@ Keep going without asking while the next step needs no human decision; stop only
    - `verified` with no open `## Release` steps / `abandoned` → run
      `node "${CLAUDE_SKILL_DIR}/scripts/owner.mjs" release --any <plan>` (drops a record a crashed run left), then STOP
      and say so.
-   - `Pace: rush` in the header, `Status: approved` or `implementing` (never `verified` — release mode stays as it is),
+   - `Pace: rush` or `Pace: agent` in the header, `Status: approved` or `implementing` (never `verified` — release mode stays as it is),
      and the first line of your prompt is not `Sattva rush stage:` → read `${CLAUDE_SKILL_DIR}/references/RUSH.md`
      and follow it instead of Steps 1–2. A prompt that starts with `Sattva rush stage:` makes you a stage: skip this
      item and follow this file under RUSH.md § Stage rules.
@@ -99,10 +105,20 @@ Keep going without asking while the next step needs no human decision; stop only
    `Worktree: <ok | конфликты: <ресурсы этого плана | не этого плана> | нечего проверять>`.
 4. **Settings** are mandatory. Read the header line `Settings: tests — … · logging — … · docs — …` (a note in brackets is the
    why; a condition in it, such as "fewer than 5 tasks → one commit at the end", is part of the value):
-   - `tests — yes`: every task that changes behaviour gets a test in the same task.
+   - `tests — yes`: every task that changes behaviour gets a test in the same task (a plan with a `Tests:` line: as many as it names).
    - `tests — tdd`: as `yes`, but test first — write the test, run it and see it fail for the expected reason, then
      write the code until it passes. A test that passes before the code is not a test of this task: fix it first.
+     Run only this test. It has to fail on its own check, not on a typo or an import. Write the line it printed into
+     `## Implementation notes`: `- <YYYY-MM-DD> Task <n> — red before the code — <test file> — <output line>`. A test before the
+     code is impossible or pointless (`tests — no`, texts, settings) → `- <YYYY-MM-DD> Task <n> — no test before the code — <reason>`,
+     and no break of the code in its place. A task with `Tests: 0` gets this line too.
+   - The number of tests is the task's `Tests:` line (a test of `Focus:` is one of them, not one more): add none of your own.
+     One more is needed → Drift: the plan first.
    - `tests — no`: write none, unless a task lists one.
+   - A sub-item `Focus: F<k> — test: …` is part of its task: no test → no `[x]`. `Focus: F<k> — manual check: …` → run
+     it and write what was seen into `## Implementation notes`: the verifier has no other proof of it.
+   - `full run — once` (no `test:fast` script in `package.json`, not with `tests — no`): the full set of tests does not run in
+     implement, verify makes the one full run. Here only each task's own test, and the tests of the touched files before the report.
    - `commits — task` (or no `commits` key): commit per task / `## Commit Plan` (2.6). `commits — end`: no commit
      per task; one commit after the last task, tests and docs (2.6 rules apply to it).
    - `logging — minimal|standard|verbose`: read `${CLAUDE_SKILL_DIR}/references/LOGGING.md` only if it is not `minimal`.
@@ -198,13 +214,16 @@ convention), propose the edit to the user instead of making it yourself.
 **2.4 Verify.** Check the code compiles/runs, verify the functionality, fix immediate issues, and run the check named in
 the task. When a representative repository artifact defines the contract, exercise that artifact through the primary
 path rather than relying only on synthetic fixtures. That check proves the task, not the tree: the full suite runs once
-before the final report (Final report).
+before the final report (Final report); with `full run — once` it does not run here: verify makes it. With that key a task names the
+full suite as its check → do not run it: `not run — the full run comes in verify` in the report; the task's own test decides the tick.
 A check the project rules demand for this kind of change (red on revert, for example) is due even when no task names it:
 run it before the final report, after the commits it needs; what it finds (a surviving mutation) is open work, not a note
 for later. Before you start a check again, make sure its earlier background run has ended.
 
 **2.5 Tick the box — immediately.** Right after the task is done, change `- [ ]` to `- [x]` for that task in `plan.md`
 (use Edit), then mark its live task `completed`. Never batch the ticks to the end; the plan is the source of truth for progress and for the next session.
+With `tests — tdd` the task's line in `## Implementation notes` is written together with the tick, for every task: `red before the code`, or for a
+`Tests: 0` task (a label, a text, a setting) `- <YYYY-MM-DD> Task <n> — no test before the code — text only`.
 A task whose check runs in the background is done when that check is green: tick it after the result, not before.
 A run that changes the code for a while (mutations, red on revert) and was broken off may leave that change in the files:
 look at `git diff`, undo only that change and run it again before the tick.
@@ -251,7 +270,7 @@ When the evidence is a command, `<result>` is its output line as printed, not a 
 result as proof. A check the plan names is run as the plan names it; a narrower run is recorded as narrower.
 
 Stage the line in the same commit as the code it explains (with the drift edit, when there is one). Routine work that
-follows the plan needs no line. Never rewrite earlier lines — the journal is append-only; a reversed decision gets a new
+follows the plan needs no line, except the `before the code` line of `tests — tdd`: every ticked task has one. Never rewrite earlier lines — the journal is append-only; a reversed decision gets a new
 line that says so. The final report adds `Implementation notes: <n> new lines`.
 
 ## Ordinary obstacles — find the cause, try twice, then BLOCKED
@@ -324,8 +343,19 @@ recount if it does not. If the plan has no reconciliation section, say so in one
 memory. Fix a break in every changed file of the plan, not only where you saw it first, and commit the fix. The report gets
 the line `Rules: <n> checked — fixed: <rule — file:line; …> | no breaks`; a break only a human can settle goes into `Blocked on me:`.
 
-Before the report, run the project's full test command once (the one `Settings:` names, else the project's test
-script) and report a red run as `fail` on the rows it covers.
+**`full run — once`** in `Settings:` → in place of the next two paragraphs run the tests of the touched files:
+`node "${CLAUDE_SKILL_DIR}/../verify/scripts/in-turn.mjs" collect.mjs <plan> --touched [--in <subfolder>] -- <the project's test command with the files named>`
+from the repository root (Bash, `timeout: 600000`; `still running:` → the same command again), until `touched: … → pass`. The script makes the
+list of test files: name files of that list, in several commands when there are several runners. `→ not run (… name the files)` ran nothing: name
+the files. `touched: none` → nothing to run. No filter by test name. `cannot be run separately, they wait for the
+full run: …` → nothing to run for these files, copy the line into the report. Copy `no tests found for: …` into the report. The full run is left to verify: the rows that only it
+proves are `not run — the full run comes in verify`.
+
+Before the report, run the full tests once, through the script that records the run, so that verify counts it on the same
+code: `node "${CLAUDE_SKILL_DIR}/../verify/scripts/in-turn.mjs" collect.mjs <plan> --tests` from the repository root (Bash,
+`timeout: 600000`; `still running:` → the same command again; the whole output is in the files of `test log:`). `Settings:`
+names another command, or the project has a `test:fast` script (verify runs only that fast set) → run the project's full
+command itself. Report a red run as `fail` on the rows it covers.
 Heavy runs go by turn (a project rule or the session that drives this one says so) → ask for the turn and run the tests of
 the touched files meanwhile. Another session's full run on this machine → start yours when it ends. No turn when all other
 work is done → the rows that only the full run proves are `not run — waits for <whose turn>`, and `Found:` says that the
@@ -403,7 +433,7 @@ sessions on a long plan.
 - Execute one task at a time; finish it before the next.
 - Follow existing code conventions and the project's rules files.
 - Create the files named in the task and handle the edge cases the task lists.
-- Write the tests the Settings line asks for (`tests — yes`), in the same task as the behaviour change.
+- Write the tests the Settings line asks for (`tests — yes`), in the same task as the behaviour change (a plan with a `Tests:` line: as many as it names).
 - Stop and ask if a task is unclear.
 
 ### DON'T
@@ -418,7 +448,7 @@ sessions on a long plan.
 
 ## Critical rules
 
-1. **Settings decide tests and logging** — `tests — yes` means a test per behavior-changing task; `no` means none unless
+1. **Settings decide tests and logging** — `tests — yes` means a test per behavior-changing task (a plan with a `Tests:` line: as many as it names); `no` means none unless
    the task lists one. Logging follows the `logging` level (see `references/LOGGING.md`); never hardcode logs that
    cannot be turned off.
 2. **NEVER create reports** or summary documents after completion.

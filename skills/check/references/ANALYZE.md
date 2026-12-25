@@ -155,6 +155,21 @@ original goal and the header has no confirmed `Goal check: narrowed | replaced �
 A plan step that breaks a MUST / MUST NOT line is a blocker. Quote the rule and the plan step. Also: the
 `Project rules check:` line missing or claiming "none" while a violation exists.
 
+**K.4: Review Focus** — for every `F<k>` of `## Review Focus`: it has an expected behaviour; its `Task <n>` exists; that task has a sub-item
+`Focus: F<k> — test: …` (with `tests — no`: `manual check: …`). Something is missing → an `improvements` finding whose
+text starts with `Review Focus:`. More than five lines → the same. `none — <why>` is a valid section. No such section at all (an older plan) → no finding,
+only the line `Notes: Review Focus absent`.
+
+**K.5: Assumptions, pre-mortem and examples** — (1) every `A<k>` of `## Assumptions` is confirmed by the code (cite
+`path:line`), by the intent, or by a task whose `check:` tests it; otherwise an `improvements` finding whose text starts
+with `Assumption A<k>:` — refuted (cite the line that says otherwise) or unconfirmed (where you looked). (2) On L, every
+`P<k>` of `## Pre-mortem` is guarded by what it names: that task, row or assumption exists and closes the reason;
+`not guarded`, a guard that does not close the reason, or not exactly five lines → an `improvements` finding whose text
+starts with `Pre-mortem P<k>:`. (3) With an intent: every live `E-n` of its `## Acceptance examples` is named in a task's
+`check:` or in a Reconciliation evidence cell; otherwise an `improvements` finding `Example E-<n>: no check names it`.
+No `## Assumptions` section (on L also no `## Pre-mortem`) → no finding, only `Assumptions absent` in the `Notes:` line;
+an intent with no `## Acceptance examples` section → nothing. `Coverage:` still counts only `I-n`.
+
 Plan work that traces to no I-n and no project rule is `out_of_scope` (4.6), naming the task.
 
 ## Re-check mode (Mode: changes)
@@ -169,6 +184,9 @@ headers and removed lines of the plan diff (added lines only as numbers — read
   (order, duplicates, contradictions), open no code for it.
 - 3.1–3.6, Step 4 and K.2 run for the changed set only; open code only for files the set names, no repository sweep; 4.7
   runs whenever a request is given.
+- K.4 runs, on the plan text alone, when `## Review Focus`, a `Focus:` line or an owning task changed.
+- K.5 runs, on the plan text and the files its lines cite, when `## Assumptions`, `## Pre-mortem`, a task they name or
+  `## Acceptance examples` of the intent changed.
 - `## Project memory` and `## Accepted decisions` use only the paths and key terms of the set. K.3 always runs, on the
   text of the plan and the intent, without reading code.
 - An I-n outside the set gets its status from the plan text (task and check), without code. An I-n of an open carried
@@ -176,6 +194,8 @@ headers and removed lines of the plan diff (added lines only as numbers — read
   it changes only with `Carried C<n>: fixed`.
 - A blocker (`goal-drift`, `rule-violation`, `intent-gap`) you notice in unchanged text is reported; do not look for one.
 - Each carried finding gets one line: `Carried C<n>: open — <why>` or `Carried C<n>: fixed — <plan line verbatim>`.
+- **`Pace: agent`** (only when the caller says so) — the caller may also give `Intent diff:`: the `@@` headers and removed lines of the intent since the last run, added lines only as numbers (read them in the intent). Every I-n named in a changed or removed line of it joins the changed set, with the tasks and Reconciliation rows that name that I-n.
+- **`Pace: agent`** — a `rule-violation` or `improvements` finding whose quoted plan line lies outside the changed set and that is no carried finding gets the line `Late: yes`. A finding that `## Risks` already records as an `Open after run <M>: late — …` line is not reported again. `intent-gap`, `goal-drift` and a `Narrows:` line never get `Late:`.
 
 ## Finding format (one block per finding, numbered `F1…`)
 
@@ -187,13 +207,14 @@ Evidence: <what the code or the plan shows — behavioural impact if the plan st
 Suggested edit: <concrete change: add / reword / remove>
 Task: <for missing — the full task line `- [ ] N. … — files: … — check: …`; otherwise "n/a">
 Narrows: <I-<n> — <what would be delivered instead>, when the suggested edit delivers less than live I-n promises; otherwise omit>
+Late: <yes — only in changes mode with Pace: agent, by Re-check mode; otherwise omit>
 ```
 
 Do not propose narrowing an I-n that `## Risks` records as `I-n stays in full — narrowing declined`.
 
 Dependency problems (4.3) are listed separately as `D<n>: Task #X should depend on Task #Y. Reason: …`. Report only
 findings that affect correctness or the intent; no style preferences. Return the findings, then one line
-`I-n status:` per intent ID (`I-1 covered — Task 2 · check …`), then, in changes mode, the `Carried` lines. Nothing else.
+`I-n status:` per intent ID (`I-1 covered — Task 2 · check …`), then at most one `Notes: <text>` line (K.4, K.5; several notes in that one line, joined by `; `), then, in changes mode, the `Carried` lines. Nothing else.
 
 ## Project memory (memlab, optional)
 

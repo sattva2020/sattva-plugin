@@ -28,4 +28,4 @@ Read by `/sattva:verify` in Step 1 when `docs/architecture.md` exists (Architect
    - no `security:` line → no earlier audit: an audit of the whole diff.
 3. `fail` without a matching entry in `docs/sattva/security-ignores.md` → verdict FAIL.
 4. The verifier gets the gate line, never the audit's findings, and is not asked to confirm its verdict; a vulnerability
-   its report names still counts (JUDGE.md § Security gate and the verifier).
+   its report names still counts (JUDGE.md § Security gate and the verifier). A critical `silent` line with `Case: access` counts too; an `Advisory: silent` line does not (JUDGE.md, Plan silence).

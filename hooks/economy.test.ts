@@ -20,7 +20,7 @@ function spy(on: any, seen: string[]) {
   })
 }
 
-test('a typed /sattva:plan makes the next step run on opus; implement keeps it there', ON, async ($, on) => {
+test('a typed /sattva:plan makes the next step run on opus; a typed implement after it runs on sonnet', ON, async ($, on) => {
   mock.store(on, {})
   on('session.model', () => ({ value: 'sonnet' }))
   on('session.id', () => ({ value: 'test-session' }))
@@ -33,7 +33,7 @@ test('a typed /sattva:plan makes the next step run on opus; implement keeps it t
   expect(seen.at(-1)).toBe('opus')
   await $.prompt.submit({ text: '/sattva:implement docs/sattva/x/plan.md' } as any)
   await step($, { turnId: 't2', index: 0, model: 'sonnet', messageCount: 1 } as any)
-  expect(seen.at(-1)).toBe('opus') // the level never goes down
+  expect(seen.at(-1)).toBe('sonnet') // defect 21.12: implement at the top level goes back to sonnet
 })
 
 test('option off: no substitution', OFF, async ($, on) => {

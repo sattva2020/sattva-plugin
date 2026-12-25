@@ -123,7 +123,7 @@
 
 Открыл файлы сам — всё подтвердилось: `auditing-mcp-servers-for-tool-poisoning/SKILL.md:49,52`; `securing-agentic-ai-tool-invocation/SKILL.md:141`; `verifying-build-provenance-with-slsa-sigstore/SKILL.md:108`; `performing-security-headers-audit/SKILL.md:167`; `implementing-api-rate-limiting-and-throttling/SKILL.md:478`. У нас: `CHECKLIST.md:44` (нет 172.16/192.168), `SUPPLY-CHAIN.md:42-43`, `CHECKLIST.md:140` (High), `PROMPT-INJECTION.md:59-65` («✅ SAFE»), `CHECKLIST.md:70` (`filter-branch`), отсутствие A04/A09 в `CHECKLIST.md`.
 
-## 10. Что из этого следует для Keystone
+## Применение — что из этого следует для Keystone (раздел 10)
 
 1. **Сначала починить наши ошибки** (раздел 8, первые 9 строк и `audit.sh`) — это баги, а не новые фичи; часть даёт ложный pass.
 2. **Добавить классы, которых нет** (своими словами, без копирования текста): A04 криптография; API — JWT alg-confusion/`kid`, OAuth2/OIDC, mass assignment, GraphQL, XXE, open redirect, CORS, WebSocket; IaC/K8s/Dockerfile; код своего MCP-сервера и агентные тулы; ML-веса.

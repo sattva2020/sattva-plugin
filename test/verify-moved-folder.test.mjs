@@ -3,10 +3,11 @@
 // are counted once (new path only), files a merge from main brought are still not the task's work.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { collect, findBase, taskFiles, git } from '../skills/verify/scripts/collect.mjs';
+import { commitAll as commit, initRepo } from './git-copies.mjs';
 
 const roots = [];
 after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
@@ -15,12 +16,6 @@ const OLD = 'docs/keystone/2026-11-27-x';
 const NEW = 'docs/sattva/2026-11-27-x';
 const PLAN = `${NEW}/plan.md`;
 const ci = (root, ...a) => git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a);
-function commit(root, files, msg) {
-  for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), body); }
-  git(root, 'add', '-A');
-  ci(root, 'commit', '-q', '--no-verify', '-m', msg);
-  return git(root, 'rev-parse', 'HEAD');
-}
 function move(root) {
   mkdirSync(join(root, 'docs/sattva'), { recursive: true });
   git(root, 'mv', OLD, NEW);
@@ -32,7 +27,7 @@ const vmd = (base) => `# Verify: x\nDate: 2026-11-28 · Base: ${base.slice(0, 7)
 function repo({ mergeMain = false, verifyBeforeMove = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ks-moved-'));
   roots.push(root);
-  git(root, 'init', '-q', '-b', 'main');
+  initRepo(root, '-b', 'main');
   commit(root, { 'README.md': 'x' }, 'start');
   git(root, 'checkout', '-q', '-b', 'task');
   const p = commit(root, { [`${OLD}/plan.md`]: '# Plan: x\n\nLevel: M · Mode: feature · Status: implementing\nSettings: tests — no\n\n## Tasks\n- [x] 1. a — files: `src/a.js`\n' }, 'docs(plan): x');
@@ -85,7 +80,7 @@ test('given base in a moved repo: unchanged', () => {
 test('a plan never moved: unchanged', () => {
   const r2 = mkdtempSync(join(tmpdir(), 'ks-moved-'));
   roots.push(r2);
-  git(r2, 'init', '-q', '-b', 'main');
+  initRepo(r2, '-b', 'main');
   commit(r2, { 'README.md': 'x' }, 'start');
   const p = commit(r2, { [PLAN]: '# Plan: x\n' }, 'docs(plan)');
   commit(r2, { 'src/a.js': '1\n' }, 'feat: a');

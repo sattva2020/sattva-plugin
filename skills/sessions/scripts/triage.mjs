@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 // Sattva · sessions — classify the child sessions of a main session: archive / message / waiting.
 // The decision is mechanical (git + plan files); the model only gathers the input and carries out the result.
-// CLI:  triage.mjs classify <sessions.json> --self <sessionId>   → JSON { archive, message, waiting, working }
+// CLI:  triage.mjs classify <sessions.json> --self <sessionId>   → JSON { archive, message, waiting, working, live, print, same, queue, summary }
+//       (reads the «too early» marks and the print of its last run, writes the new print: the one write of a triage;
+//       queue = `queue.mjs list` after the proofs of git, summary = the lines of the orchestrator's one summary of the list —
+//       its key is the `sum:<self>` of the store, written by the same update as the print)
 //       triage.mjs git                                          → read-only table for the worktrees of this repo
 //       triage.mjs sent <sessionId> <step>                      → remember that <step> was sent to <sessionId>
-import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+//       triage.mjs adopt --self <new> --from <old>              → <new> takes over the family of <old> (the handoff of the role)
+//       triage.mjs roots --self <sessionId>                     → JSON: <sessionId> and the orchestrators it took over from
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, resolve, isAbsolute, basename, dirname, relative } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { show } from '../../implement/scripts/owner.mjs';
 import { gitRun, real, safeEnv } from '../../verify/scripts/dispatch.mjs';
+import { overview, readEarly, withLock, writeAtomic } from './queue.mjs';
 
 const PLAN_PATH = /^docs\/sattva\/[A-Za-z0-9._-]+\/plan\.md$/;
 const text = (step) => `Sattva: осталось — ${step}. Сделай этот шаг и закончи ход.`;
@@ -109,6 +115,39 @@ const section = (body, name) => {
   }
   return out;
 };
+// Is `a` in the past of `b`? git answers 0 (yes) or 1 (no); anything else is a failure of git, never "no"
+export const isAncestor = (dir, a, b) => {
+  const r = git(dir, 'merge-base', '--is-ancestor', a, b);
+  if (r.code === 0 || r.code === 1) return r.code === 0;
+  throw new Error(r.err.split('\n')[0] || `git merge-base exited ${r.code}`);
+};
+
+// I-4: старые планы без пометки ` — by:` — влить/отправить оркестратору, остальное владельцу. Без `\b`: в JavaScript `\b` и `\w`
+// знают только латиницу, `влить\b` перед пробелом не совпадает
+const OLD_ORCH = /(?:влить|влива|слить|merge)[^—]*main|(?:push|пуш|отправ)[^—]*origin/i;
+const OLD_HUMAN = /публичн|public|плагин|plugin|zip|нужен человек/i;
+// I-5: старая строка без пометки ` — after:` — событие, когда шаг начинается с «После …» и до первой `,`, `:` или ` — ` назван выпуск
+const OLD_AFTER = /^(?:После|After)\s/;
+const OLD_EVENT = /выпуск|релиз|release|push|публикац/i;
+
+// Open `## Release` lines → [{ id, who: 'owner'|'orchestrator', after: string|null }] (I-4, I-5)
+function releaseStepsOf(lines) {
+  return lines.filter((l) => /^\s*- \[ \]/.test(l)).map((l) => {
+    const id = l.match(/R\d+/)?.[0] ?? 'R?';
+    const text = l.replace(/^\s*- \[ \]\s*(?:R\d+\.?\s*)?/, '');
+    const head = text.split(' — check:')[0];
+    const by = l.match(/ — by:\s*(owner|orchestrator)\b/i)?.[1].toLowerCase();
+    const marked = by || / — after:/.test(l);
+    const who = by ?? (OLD_ORCH.test(head) && !OLD_HUMAN.test(head) ? 'orchestrator' : 'owner');
+    let after = l.match(/ — after:\s*(.+?)\s*(?= — |$)/)?.[1] ?? null;
+    if (!after && !marked && OLD_AFTER.test(head)) {
+      const part = head.split(/,|:| — /)[0];
+      if (OLD_EVENT.test(part)) after = part;
+    }
+    return { id, who, after };
+  });
+}
+
 export function readPlan(body) {
   const lines = body.split('\n');
   const header = lines.find((l) => /^Level:/.test(l)) ?? lines.find((l) => /^Status:/.test(l)) ?? '';
@@ -118,8 +157,20 @@ export function readPlan(body) {
   const done = section(body, 'Tasks').filter((l) => /^\s*- \[x\]/i.test(l)).length;
   const blocked = unchecked.length > 0 && open.length === 0 ? unchecked[0].split('BLOCKED:')[1].trim() : null;
   const release = section(body, 'Release').filter((l) => /^\s*- \[ \]/.test(l)).map((l) => l.match(/R\d+/)?.[0] ?? 'R?');
-  return { status, open: open.length, blocked, release, done, total: done + unchecked.length };
+  const pace = paceOf(body);
+  return { status, open: open.length, blocked, release, releaseSteps: releaseStepsOf(section(body, 'Release')), pace, done, total: done + unchecked.length };
 }
+
+// the `Pace:` line of the header of a plan or an intent (text before the first `## `): agent | rush | null
+export const paceOf = (body) => {
+  const cut = body.search(/^## /m);
+  return (cut < 0 ? body : body.slice(0, cut)).match(/^Pace:\s*(agent|rush)\b/m)?.[1] ?? null;
+};
+// signed = the header of intent.md says `Status: accepted`
+export const signedOf = (intent) => {
+  const cut = intent.search(/^## /m);
+  return /\bStatus:\s*accepted\b/i.test(cut < 0 ? intent : intent.slice(0, cut)) ? 'accepted' : 'draft';
+};
 
 // the verdict is the first one in the header of verify.md (text before the first `## `); a quote below never counts (I-35)
 export const headVerdict = (text) => {
@@ -161,6 +212,17 @@ function status(dir, ignored, seen = new Set([real(dir)])) {
   return { files, ignored: kept, head };
 }
 
+// The branch the main checkout of the repository stands on, read without git: <dir>/.git/HEAD, or through `gitdir:` and
+// `commondir` when <dir> is a linked worktree. null when it cannot be read.
+export function mainBranchOf(dir) {
+  if (!dir) return null;
+  const read = (f) => { try { return readFileSync(f, 'utf8').trim(); } catch { return ''; } };
+  const link = /^gitdir:\s*(.+)$/m.exec(read(join(dir, '.git')))?.[1];
+  const gitDir = link ? resolve(dir, link) : join(dir, '.git');
+  const common = resolve(gitDir, read(join(gitDir, 'commondir')) || '.');
+  return /^ref: refs\/heads\/(.+)$/m.exec(read(join(common, 'HEAD')))?.[1]?.trim() ?? null;
+}
+
 const ownTree = (s) => !!s.worktreePath && existsSync(s.worktreePath) && norm(s.worktreePath) !== norm(s.originCwd || s.worktreePath);
 export const sessionDir = (s) => (ownTree(s) ? s.worktreePath : s.originCwd || s.worktreePath);
 
@@ -183,30 +245,70 @@ export function facts(s) {
   // ...and with it the commits only its HEAD holds: one more git start, only when HEAD has left the merged branch
   const headAhead = own && !!branch && merged && head !== branch && count(base, 'HEAD') > 0;
   const folders = new Map(); // task folder → did the session change its plan.md or verify.md
-  // план сессии — её невлитые коммиты (D19); влитое уже в базовой ветке
-  const logArgs = ['log', '--no-merges', '--name-only', '--format=', `${base}..${ref}`, '--', 'docs/sattva'];
-  for (const f of [...(ownCommits ? gitOk(dir, ...logArgs).split('\n') : []), ...files]) {
-    const m = f.replace(/\\/g, '/').match(/^docs\/sattva\/([^/]+)\/((?:plan|verify)\.md$)?/);
-    if (m) folders.set(m[1], !!m[2] || !!folders.get(m[1]));
+  // план сессии — её невлитые коммиты (D19); влитое уже в базовой ветке. База не влита в основную ветку: коммиты основной,
+  // пришедшие в ветку сессии слиянием, тоже не её (I-19)
+  const home = mainBranchOf(s.originCwd);
+  // в основной папке может стоять сама ветка сессии (сессия без своего worktree): её коммиты не исключаются
+  const notMain = home && home !== (s.sourceBranch || 'main') && home !== branch ? [`^refs/heads/${home}`] : [];
+  const logArgs = ['log', '--no-merges', '--name-only', '--format=', `${base}..${ref}`, ...notMain, '--', 'docs/sattva'];
+  // I-8: в общей папке (`!own`) незакоммиченные файлы всех сессий — чья задача, решает панель (`seenFacts`); здесь папка,
+  // пришедшая только из `files` (не из коммитов сессии), только помечается `fromFiles`
+  const committed = new Set();
+  for (const [list, fromLog] of [[ownCommits ? gitOk(dir, ...logArgs).split('\n') : [], true], [files, false]]) {
+    for (const f of list) {
+      const m = f.replace(/\\/g, '/').match(/^docs\/sattva\/([^/]+)\/((?:plan|verify)\.md$)?/);
+      if (!m) continue;
+      folders.set(m[1], !!m[2] || !!folders.get(m[1]));
+      if (fromLog) committed.add(m[1]);
+    }
   }
+  // Has the branch moved on since the verify.md of a plan was last committed? That is: no commit of the tip or of the commits
+  // after it (tip..HEAD) touches that verify.md, while it is in the tree of HEAD. Only that stretch is read, never the whole
+  // history (a log over 7000 commits cost 6 s of 9 in every worktree): two cheap logs for all plans together, and one listing of
+  // the tree of HEAD. A verify.md that is not in the tree of HEAD — never committed, or committed and deleted since — gives
+  // false: no verdict is committed, the one on disk is FAIL, so the FAIL stands. The whole-history reading said true for the
+  // deleted one; this difference is on purpose (fix plan 2026-12-12-fix-panel-counts, deviation of 2026-12-14).
+  let tracked = null;
+  let stretch = null;
+  const inStretch = (file) => {
+    if (!stretch) {
+      stretch = new Set();
+      const [head, tip] = gitOk(dir, 'rev-parse', 'HEAD', ref).split('\n');
+      const add = (out) => { for (const chunk of out.split('\0').slice(1)) for (const n of chunk.split('\n').slice(1)) if (n) stretch.add(n); };
+      const glob = 'docs/sattva/*/verify.md';
+      // a HEAD that does not have the tip in its past has no stretch: the verify.md of its history is older than the branch
+      const has = head === tip || isAncestor(dir, tip, head);
+      if (has) add(gitOk(dir, 'log', '--cc', '--name-only', '--format=%x00%H', `${tip}^!`, '--', glob)); // the tip alone (also a root, also a merge)
+      if (has && head !== tip) add(gitOk(dir, 'log', '--cc', '--name-only', '--format=%x00%H', '--ancestry-path', `${tip}..${head}`, '--', glob));
+    }
+    return stretch.has(file);
+  };
   const plans = [...folders.keys()].sort().reverse().flatMap((name) => {
     const edited = folders.get(name);
     const rel = `docs/sattva/${name}`;
     const abs = join(dir, rel);
     const planFile = join(abs, 'plan.md');
-    if (!existsSync(planFile)) return existsSync(join(abs, 'intent.md')) ? [{ name, path: `${rel}/plan.md`, intentOnly: true, edited }] : [];
+    const fromFiles = !own && !committed.has(name) ? { fromFiles: true } : {};
+    if (!existsSync(planFile)) {
+      if (!existsSync(join(abs, 'intent.md'))) return [];
+      const intent = readFileSync(join(abs, 'intent.md'), 'utf8').replace(/\r/g, '');
+      return [{ name, path: `${rel}/plan.md`, intentOnly: true, signed: signedOf(intent), pace: paceOf(intent), edited, ...fromFiles }];
+    }
     const p = readPlan(readFileSync(planFile, 'utf8').replace(/\r/g, ''));
     const vFile = join(abs, 'verify.md');
     let verdict = null;
     let fixedAfterFail = false;
     if (existsSync(vFile)) {
-      verdict = headVerdict(readFileSync(vFile, 'utf8'));
+      const vText = readFileSync(vFile, 'utf8');
+      verdict = headVerdict(vText);
+      // a plan the human verified with its findings accepted has nothing left to fix (I-16)
+      if (verdict === 'FAIL' && p.status === 'verified' && /^Accepted (?:finding|violation) by /m.test(vText.replace(/\r/g, ''))) verdict = null;
       if (verdict === 'FAIL') {
-        const last = gitOk(dir, 'log', '-1', '--format=%H', '--', `${rel}/verify.md`).trim();
-        fixedAfterFail = !!last && count(last, ref) > 0;
+        const file = `${rel}/verify.md`;
+        fixedAfterFail = !inStretch(file) && (tracked ??= new Set(gitOk(dir, 'ls-tree', '-r', '--name-only', 'HEAD', '--', 'docs/sattva').split('\n'))).has(file);
       }
     }
-    return [{ name, path: `${rel}/plan.md`, ...p, verify: existsSync(vFile), verdict, fixedAfterFail, edited }];
+    return [{ name, path: `${rel}/plan.md`, ...p, verify: existsSync(vFile), verdict, fixedAfterFail, edited, ...fromFiles }];
   });
   return { own, merged, ownCommits, headAhead, dirty: files.length > 0, files, ignored, plans };
 }
@@ -248,20 +350,40 @@ export function decide(s, f) {
   return { group: 'waiting', reason: `не распознано: ${statuses}`, code: 'unrecognised', arg: statuses };
 }
 
-export function classify(sessions, { self, sent = {}, factsOf = facts, ownerOf = null } = {}) {
+// The skills only a person can start: `disable-model-invocation: true` in the header of the plugin's own SKILL.md files.
+export function humanSkills(dir = fileURLToPath(new URL('../../..', import.meta.url))) {
+  const names = new Set();
+  let list = [];
+  try { list = readdirSync(join(dir, 'skills')); } catch { return names; }
+  for (const n of list) {
+    let body = '';
+    try { body = readFileSync(join(dir, 'skills', n, 'SKILL.md'), 'utf8').replace(/\r/g, ''); } catch { /* no SKILL.md */ }
+    const head = body.split(/^---[ \t]*$/m)[1] ?? '';
+    if (/^disable-model-invocation:[ \t]*true\b/m.test(head)) names.add(head.match(/^name:[ \t]*([\w-]+)/m)?.[1] ?? n);
+  }
+  return names;
+}
+export const skillOf = (step) => step?.match(/^\/sattva:([\w-]+)/)?.[1] ?? null;
+
+// `early`: the «too early» marks { id: { reason } } — a marked session gets no step. `last`: the print of the last triage
+// of this session (null on the first): `same` says nothing changed since. classify() writes nothing.
+export function classify(sessions, { self, roots = [], sent = {}, factsOf = facts, ownerOf = null, human = null, early = {}, last } = {}) {
   if (!self) throw new Error('--self is required');
+  const humans = human ?? humanSkills();
   const byId = new Map(sessions.map((s) => [s.sessionId, s]));
+  // the family hangs under `self` and under the orchestrators `self` took over from; none of them is a member
+  const tops = new Set([self, ...roots]);
   const depth = (s) => {
     let d = 0;
-    for (let p = s.parentSessionId; p !== self; p = byId.get(p)?.parentSessionId) {
-      if (!p || !byId.has(p) || ++d > sessions.length) return -1; // chain ended without reaching --self
+    for (let p = s.parentSessionId; !tops.has(p); p = byId.get(p)?.parentSessionId) {
+      if (!p || !byId.has(p) || ++d > sessions.length) return -1; // chain ended without reaching a root
     }
     return d;
   };
-  const family = sessions.filter((s) => s.sessionId !== self && !s.isArchived && depth(s) >= 0);
-  if (!sessions.some((s) => s.parentSessionId === self)) throw new Error(`--self ${self}: no child sessions in input`);
+  const family = sessions.filter((s) => !tops.has(s.sessionId) && !s.isArchived && depth(s) >= 0);
+  if (!sessions.some((s) => tops.has(s.parentSessionId))) throw new Error(`--self ${self}: no child sessions in input`);
   const isDesc = (d, a) => {
-    for (let p = d.parentSessionId; p && p !== self; p = byId.get(p)?.parentSessionId) if (p === a.sessionId) return true;
+    for (let p = d.parentSessionId; p && !tops.has(p); p = byId.get(p)?.parentSessionId) if (p === a.sessionId) return true;
     return false;
   };
   const out = { archive: [], message: [], waiting: [], working: 0 };
@@ -295,19 +417,32 @@ export function classify(sessions, { self, sent = {}, factsOf = facts, ownerOf =
     } catch (e) {
       r = { group: 'waiting', reason: `git: ${String(e.message).split('\n')[0]}`, code: 'git' };
     }
-    if (r.group === 'message') {
-      if (r.plan && !PLAN_PATH.test(r.plan)) r = { group: 'waiting', reason: 'путь плана не прошёл проверку', code: 'path' };
-      else if (sent[s.sessionId]?.step === r.step) r = { group: 'waiting', reason: `не продвинулась после «${r.step}»`, code: 'stuck', arg: r.step };
-      else if (ownerOf && r.plan && /^\/sattva:(implement|fix) /.test(r.step)) {
-        let o = null;
-        try { o = ownerOf(sessionDir(s), r.plan); } catch { /* no answer → the step stays: better an extra step than a stuck session */ }
-        if (o?.live && !o.mine) r = { group: 'waiting', reason: `план ведёт ${o.owner.place} · ветка ${o.owner.branch} с ${o.owner.since}`, code: 'owner', arg: `${o.owner.place} · ${o.owner.branch}` };
-      }
+    // the path of the plan first, then the owner of the plan (2026-11-15-one-session-per-plan I-7), then a step only a
+    // person can start: it waits for the person and is never sent (I-16), so it never becomes «stuck» either
+    if (r.group === 'message' && r.plan && !PLAN_PATH.test(r.plan)) r = { group: 'waiting', reason: 'путь плана не прошёл проверку', code: 'path' };
+    if (r.group === 'message' && ownerOf && r.plan && /^\/sattva:(implement|fix) /.test(r.step)) {
+      let o = null;
+      try { o = ownerOf(sessionDir(s), r.plan); } catch { /* no answer → the step stays: better an extra step than a stuck session */ }
+      if (o?.live && !o.mine) r = { group: 'waiting', reason: `план ведёт ${o.owner.place} · ветка ${o.owner.branch} с ${o.owner.since}`, code: 'owner', arg: `${o.owner.place} · ${o.owner.branch}` };
     }
+    if (r.group === 'message' && humans.has(skillOf(r.step))) r = { group: 'waiting', reason: `эту команду запускаете вы: ${r.step}`, code: 'human', arg: r.step };
+    if (r.group === 'message' && sent[s.sessionId]?.step === r.step) r = { group: 'waiting', reason: `не продвинулась после «${r.step}»`, code: 'stuck', arg: r.step };
+    // the orchestrator said «too early»: the step waits (I-5)
+    if (r.group === 'message' && typeof early?.[s.sessionId]?.reason === 'string') r = { group: 'waiting', reason: `пока рано: ${early[s.sessionId].reason}`, code: 'early', arg: early[s.sessionId].reason };
     put(s, r);
   }
   out.archive.sort((a, b) => b.depth - a.depth);
   for (const a of out.archive) delete a.depth;
+  // live: the descendants an orchestrator counts against its limit (a side chat is no task); print: what this triage saw
+  out.live = family.filter((s) => !s.sideChat).length;
+  out.print = [
+    ...out.archive.map((a) => [a.sessionId, 'archive', '']),
+    ...out.message.map((m) => [m.sessionId, 'message', m.step]),
+    ...out.waiting.map((w) => [w.sessionId, 'waiting', w.code ?? '']),
+    ...family.filter((s) => result.get(s.sessionId) === 'working').map((s) => [s.sessionId, 'working', '']),
+  ].sort((a, b) => (a.join('\0') < b.join('\0') ? -1 : 1));
+  // same: nothing to do — a step still to be sent (its send failed, nothing was recorded) is never «the same» (I-17)
+  if (last !== undefined) out.same = Array.isArray(last) && !out.message.length && JSON.stringify(last) === JSON.stringify(out.print);
   return out;
 }
 
@@ -325,28 +460,63 @@ export function gitSessions(root) {
   });
 }
 
-function storeFile(cwd = process.cwd()) {
+const commonOf = (cwd = process.cwd()) => {
   const dir = gitOk(cwd, 'rev-parse', '--git-common-dir').trim();
-  return join(isAbsolute(dir) ? dir : resolve(cwd, dir), 'sattva-sessions.json');
-}
+  return isAbsolute(dir) ? dir : resolve(cwd, dir);
+};
+const storeFile = (cwd) => join(commonOf(cwd), 'sattva-sessions.json');
 export const readSent = (cwd) => {
   const f = storeFile(cwd);
   return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {};
 };
+// under the queue's lock: two triages that write at once lose nothing
+function updateStore(cwd, fn) {
+  const common = commonOf(cwd);
+  const f = join(common, 'sattva-sessions.json');
+  withLock(common, () => {
+    const all = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {};
+    fn(all);
+    writeAtomic(f, all);
+  });
+}
 export function recordSent(id, step, cwd) {
-  const all = readSent(cwd);
-  all[id] = { step, at: new Date().toISOString() };
-  writeFileSync(storeFile(cwd), JSON.stringify(all, null, 2) + '\n');
+  updateStore(cwd, (all) => { all[id] = { step, at: new Date().toISOString() }; });
+}
+// `heir:<new>` = every orchestrator before <new>, the nearest one first
+export const rootsOf = (store, self) => [self, ...(Array.isArray(store?.[`heir:${self}`]) ? store[`heir:${self}`] : [])];
+const APP_ID = /^local_[\w-]+$/;
+export function adopt(self, from, cwd) {
+  if (!APP_ID.test(self ?? '') || !APP_ID.test(from ?? '') || self === from) throw new Error('adopt: two different session ids (local_…) are needed');
+  updateStore(cwd, (all) => { all[`heir:${self}`] = [...new Set(rootsOf(all, from))].filter((id) => id !== self); });
 }
 
 function main(argv) {
   const [cmd, ...rest] = argv;
-  if (cmd === 'classify') {
-    const i = rest.indexOf('--self');
-    const self = i >= 0 ? rest[i + 1] : null;
+  const flag = (name) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : null; };
+  if (cmd === 'adopt') {
+    const self = flag('--self');
+    const from = flag('--from');
+    adopt(self, from);
+    process.stdout.write(`adopt: ${self} ← ${from}\n`);
+  } else if (cmd === 'roots' && flag('--self')) {
+    process.stdout.write(JSON.stringify(rootsOf(readSent(), flag('--self'))) + '\n');
+  } else if (cmd === 'classify') {
+    const self = flag('--self');
     const file = rest.find((a, k) => !a.startsWith('--') && rest[k - 1] !== '--self');
     const sessions = JSON.parse(readFileSync(file, 'utf8'));
-    process.stdout.write(JSON.stringify(classify(sessions, { self, sent: readSent(), ownerOf: (dir, plan) => ownerShow(dir, plan) }), null, 2) + '\n');
+    const store = readSent();
+    const last = store[`last:${self}`]?.print ?? null;
+    const out = classify(sessions, { self, roots: rootsOf(store, self), sent: store, ownerOf: (dir, plan) => ownerShow(dir, plan), early: readEarly(process.cwd()), last });
+    // only this command remembers what it saw: `git` mode and the panel read and write nothing
+    // the list: read, its proofs from git applied, one summary — a failure of the queue gives `queue: null`, never a failed triage
+    const sum = overview(process.cwd(), { live: out.live, last: store[`sum:${self}`] ?? null });
+    out.queue = sum.queue;
+    out.summary = sum.lines;
+    updateStore(process.cwd(), (all) => {
+      all[`last:${self}`] = { print: out.print, at: new Date().toISOString() };
+      if (sum.key !== null) all[`sum:${self}`] = sum.key;
+    });
+    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
   } else if (cmd === 'git') {
     const list = gitSessions(process.cwd());
     const out = list.length ? classify(list, { self: '__main__', sent: readSent(), ownerOf: (dir, plan) => ownerShow(dir, plan, { offline: true }) }) : { archive: [], message: [], waiting: [] };
@@ -359,7 +529,7 @@ function main(argv) {
   } else if (cmd === 'sent' && rest.length >= 2) {
     recordSent(rest[0], rest.slice(1).join(' '));
   } else {
-    throw new Error('usage: triage.mjs classify <sessions.json> --self <id> | git | sent <sessionId> <step>');
+    throw new Error('usage: triage.mjs classify <sessions.json> --self <id> | git | sent <sessionId> <step> | adopt --self <new> --from <old> | roots --self <id>');
   }
 }
 

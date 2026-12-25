@@ -2,7 +2,7 @@ import { test, expect } from 'claude-code/testing'
 import type { Trail } from '../types'
 import { strings } from './i18n.ts'
 import { parsePlan } from './plan.ts'
-import { currentStep, segSvg, segText, trailOf, trailSvg, trailText } from './progress.ts'
+import { currentStep, segSvg, segText, stationColor, stationSvg, stationText, stationWord, trailOf, trailSvg, trailText } from './progress.ts'
 
 const T = (o: Partial<Trail> = {}): Trail => ({ intent: null, status: 'implementing', done: 3, total: 7, verdict: null, stale: false, release: 0, steps: 0, ...o })
 const says = (t: Trail) => trailOf(t).map((s) => `${s.key}:${s.state}`).join(' ')
@@ -96,4 +96,33 @@ test('trailSvg: a circle and a name per stage, a line between them, the count un
   expect([...svg.matchAll(/<text x="(\d+)"[^>]*>([^<]*)</g)].map((m) => [Number(m[1]), m[2]])).toEqual([[25, 'intent'], [75, 'план'], [125, 'код'], [125, '3/7'], [175, 'проверка'], [225, 'выпуск']])
   expect((svg.match(/fill="#dc2626"/g) ?? []).length).toBe(2) // the failed check: its circle and its name
   expect(trailSvg([], ru, 250).includes('NaN')).toBe(false)
+})
+
+test('station: five inputs, three colours from HEX and grey; unknown is not shaped like ahead; the line stops at the ends', async () => {
+  expect(['done', 'doing', 'waits', 'unknown', 'ahead'].map((s) => stationColor(s as never))).toEqual(['#2da44e', '#3b82f6', '#d97706', '#888888', '#888888'])
+  const dot = (svg: string) => svg.match(/<circle[^>]*>/)![0]
+  expect(dot(stationSvg('done', 'mid', 40))).toContain('fill="#2da44e"')
+  expect(dot(stationSvg('ahead', 'mid', 40))).toContain('fill="none"') // an empty ring
+  expect(dot(stationSvg('unknown', 'mid', 40))).toContain('fill="#888888"') // filled, and carries a question mark
+  expect(stationSvg('unknown', 'mid', 40)).toContain('>?</text>')
+  expect(stationSvg('ahead', 'mid', 40)).not.toContain('<text')
+  const line = (pos: 'first' | 'mid' | 'last' | 'only') => [...stationSvg('doing', pos, 40).matchAll(/<line x1="8" y1="(\d+)" x2="8" y2="(\d+)"/g)].map((m) => [Number(m[1]), Number(m[2])])
+  expect([line('first'), line('mid'), line('last'), line('only')]).toEqual([[[20, 40]], [[0, 40]], [[0, 20]], []])
+  expect(stationSvg('waits', 'mid', 40).includes('NaN')).toBe(false)
+})
+
+test('stationWord and stationText: the stage in words, "done" for a finished task, "unknown" where no stage can be named', async () => {
+  const en = strings('en')
+  const word = (state: 'done' | 'doing' | 'waits' | 'unknown', o: Partial<Trail> | null) => stationWord({ state, steps: o ? T(o) : undefined }, ru)
+  expect(word('doing', { status: 'implementing' })).toBe('код 3/7')
+  expect(word('waits', { status: 'draft' })).toBe('план')
+  expect(word('doing', { status: 'implementing', done: 7, verdict: 'FAIL' })).toBe('проверка не пройдена')
+  expect(word('unknown', { status: 'implementing' })).toBe('неизвестно')
+  expect(word('unknown', null)).toBe('неизвестно')
+  expect(word('doing', { status: 'abandoned' })).toBe('неизвестно') // a trail with no stage
+  expect(word('done', { status: 'verified', done: 7 })).toBe('готово') // the last done stage is "check": a finished task says done
+  expect(stationWord({ state: 'done' }, en)).toBe('done')
+  expect(stationText('doing', 'код 3/7', 'Карта', 'first')).toBe('├─ ● Карта — код 3/7')
+  expect(stationText('unknown', 'неизвестно', 'X', 'last')).toBe('╰─ ? X — неизвестно')
+  expect(stationText('ahead', 'впереди', 'M-3', 'mid')).toBe('├─ ○ M-3 — впереди')
 })

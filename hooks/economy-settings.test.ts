@@ -62,6 +62,7 @@ test('the same session starting again keeps its pin from the store', ON, async (
   await $.session.start({ cwd: 'E:/proj' } as any)
   expect(await turn($, w, 'go on')).toBe(SON) // pinned: not substituted
   expect(await command($, 'status')).toContain('chosen by hand')
+  expect(await command($, 'status')).not.toContain('picker') // pinned: the step is the picker's own model, no pair (F2)
 })
 
 test('the same session starting again keeps its off from the store', ON, async ($, on) => {
@@ -80,7 +81,7 @@ test('$.session.model fails: no substitution, and the band note says why', ON, a
   expect(String(notes.at(-1))).toMatch(/^economy: /)
 })
 
-test('the orchestrator: after a start_session child with /sattva: the next step runs on sonnet; opus stays; a plain one changes nothing', ON, async ($, on) => {
+test('the orchestrator: after a start_session child with /sattva: the next step runs on sonnet; an Opus stage does not raise the orchestrator (I-3); a plain one changes nothing', ON, async ($, on) => {
   const w = world(on)
   on('tool.call', () => ({ deny: 'test' }))
   await $.session.start({ cwd: 'E:/proj' } as any)
@@ -91,7 +92,7 @@ test('the orchestrator: after a start_session child with /sattva: the next step 
   expect(await turn($, w, 'go on')).toBe('sonnet') // the orchestrator (I-5)
   await turn($, w, '/sattva:plan x')
   await child('/sattva:implement q')
-  expect(await turn($, w, 'go on')).toBe('opus') // the level only goes up
+  expect(await turn($, w, 'go on')).toBe('sonnet') // an Opus stage does not raise the orchestrator (I-3)
 })
 
 test('the band:`economy · <model>` above the prompt, the note when it failed, nothing without either', ON, async ($, on) => {
@@ -107,7 +108,10 @@ test('the band:`economy · <model>` above the prompt, the note when it failed, n
   }
   expect(await band()).toBe(null) // a plain chat
   await turn($, w, '/sattva:plan x')
-  expect(await band()).toBe('economy · opus')
+  expect(await band()).toBe('economy · opus — step; picker sonnet') // the step runs on opus, the picker says sonnet
+  expect(await command($, 'status')).toContain('step: opus; picker: sonnet')
+  await turn($, w, '/sattva:implement x')
+  expect(await band()).toBe('economy · sonnet') // the same model: the text as before
   fail = true
   await turn($, w, 'go on')
   expect(await band()).toMatch(/^economy: no model switch \(/)

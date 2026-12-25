@@ -35,8 +35,8 @@ Last updated: `[YYYY-MM-DD HH:mm]`
 - [ ] TC-001: [Test Case Name]
   - Case digest: [per-case digest]
   - Priority: [High / Medium / Low]
-  - Type: [Positive / Negative / Edge / Regression]
-  - Covers: [I-n / Done means clause / unrequested / n/a]
+  - Type: [Positive / Negative / Edge / Regression / Full path]
+  - Covers: [I-n / Done means clause / past failure (commit / note path) / unrequested / n/a]
   - Status: Pending
   - Tester: [human | agent]
   - Replay:
@@ -48,6 +48,14 @@ Last updated: `[YYYY-MM-DD HH:mm]`
     - Initial replay error: [concise redacted error / n/a]
   - Comment: [User failure reason, redacted if sensitive; agent observation, blocker, or blank]
   - Evidence: [required for Passed — redacted URL, browser observation, command + exit status, test name + result, file + matched condition]
+
+## Defects
+
+One list for the whole run, written when it ends; `none` when no case failed.
+
+| Defect                 | Observed vs expected | Shown by       | Blocks         |
+|------------------------|----------------------|----------------|----------------|
+| [What is wrong]        | [observed → expected] | TC-001, TC-004 | TC-005 / none |
 
 ## Supporting Automated Checks
 

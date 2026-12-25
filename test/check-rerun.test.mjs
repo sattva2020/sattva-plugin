@@ -64,7 +64,7 @@ test('Task 1: Step 4 shows the Run: line after Plan: and the new Coverage format
 });
 
 test('Task 1: Core idea states the cost of a first and of a repeated run', () => {
-  has(flat(section(read(S), 'Core idea')), 'the first run — two Opus agents', 'a repeated run — only what changed in the plan');
+  has(flat(section(read(S), 'Core idea')), 'the first run — an Opus analyzer and a Sonnet validator', 'a repeated run — only what changed in the plan');
 });
 
 // --- Design A, C on a temporary repository -----------------------------------------------------------------------------
@@ -173,7 +173,7 @@ test('Task 2: agents name the new inputs; tools, model and effort stay', () => {
   const fm = (p) => read(p).split('---')[1];
   assert.match(fm('agents/analyzer.md'), /^tools: Read, Grep, Glob, mcp__memlab__search_decisions, mcp__memlab__search_code$/m);
   assert.match(fm('agents/validator.md'), /^tools: Read, Grep, Glob$/m);
-  for (const p of ['agents/analyzer.md', 'agents/validator.md']) { assert.match(fm(p), /^model: opus$/m); assert.match(fm(p), /^effort: high$/m); }
+  for (const [p, model] of [['agents/analyzer.md', /^model: opus$/m], ['agents/validator.md', /^model: sonnet$/m]]) { assert.match(fm(p), model); assert.match(fm(p), /^effort: high$/m); }
 });
 
 test('Task 2 (I-12): ANALYZE.md from `### Step 3` to `### Sattva categories` is byte-identical to the version before the task', () => {

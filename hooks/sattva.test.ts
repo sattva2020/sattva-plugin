@@ -2,6 +2,7 @@ import { test, expect, mock } from 'claude-code/testing'
 import { parsePlan, statusText, costLine, gatesFor, nextCommand, nextButtons } from './sattva.ts'
 import { MARKER } from './handoff.ts'
 import { chip, barText, barSvg, pct, toneFor } from './next.tsx'
+import { strings } from './i18n.ts'
 
 const PLAN = [
   '# Plan: reminders', '',
@@ -147,7 +148,7 @@ test('buttons appear when a session starts on its plan and leave when a turn sta
   await $.prompt.submit(BIND)
   await $.session.start({ cwd: 'E:/proj' } as any) // a reload or resume of a session that works with the plan
   let ui = await $.ui.mount({ plugin: 'sattva', surface: 'desktop', ...BAND })
-  expect(await label(ui, 'next1')).toBe('implement')
+  expect(await label(ui, 'next1')).toBe('Run the plan')
   expect(await label(ui, 'next2')).toBe('status')
   expect(await ui.find({ key: 'plan-bar' })).toBeDefined()
   await ui.unmount()
@@ -236,9 +237,9 @@ test('/sattva-handoff without an active plan says so and sends nothing', async (
 })
 
 test('band pieces: short chips, bars clamp, context tone follows the handoff level', async () => {
-  expect(chip(`/sattva:verify ${PLAN_FILE}`)).toBe('verify')
-  expect(chip('/sattva-status')).toBe('status')
-  expect(chip('/sattva-status', 'статус')).toBe('статус')
+  expect(chip(`/sattva:verify ${PLAN_FILE}`, strings('en'))).toBe('Check the work')
+  expect(chip('/sattva-status', strings('en'))).toBe('status')
+  expect(chip('/sattva-status', strings('ru'))).toBe('статус')
   expect(barText(0.5, 8)).toBe('████░░░░')
   expect(barText(2, 4)).toBe('████')
   expect(pct(0.383)).toBe('38%')
@@ -252,7 +253,7 @@ test('session binding: survives a restart that drops the session state (kept in 
   await $.session.start({ cwd: 'E:/proj' } as any)
   expect(JSON.stringify(await $.command.run({ command: 'sattva-status', args: '' }))).toContain('tasks 2/4')
   const ui = await $.ui.mount({ plugin: 'sattva', surface: 'desktop', ...BAND })
-  expect(await label(ui, 'next1')).toBe('implement')
+  expect(await label(ui, 'next1')).toBe('Run the plan')
   expect(await ui.find({ key: 'unbound' })).toBeUndefined()
   await ui.unmount()
 })
@@ -274,7 +275,7 @@ test('a session without a plan of its own is told once about the plan in view; t
   await $.session.start({ cwd: 'E:/proj' } as any)
   let ui = await $.ui.mount({ plugin: 'sattva', surface: 'desktop', ...BAND })
   expect(JSON.stringify(await ui.find({ key: 'unbound' }))).toContain("plan 2026-10-12-reminders is not this session's yet")
-  expect(await label(ui, 'unbound-go')).toBe('implement')
+  expect(await label(ui, 'unbound-go')).toBe('Run the plan')
   expect(await ui.find({ key: 'next1' })).toBeUndefined()
   await ui.unmount()
   await $.prompt.submit({ text: 'what does this function do?' } as any)
@@ -290,7 +291,7 @@ test('the band stays after a plain prompt in a session that works with the plan'
   await $.prompt.submit({ text: `/sattva:implement ${PLAN_FILE}` } as any)
   await $.turn.complete(TURN)
   let ui = await $.ui.mount({ plugin: 'sattva', surface: 'terminal', ...BAND })
-  expect(await label(ui, 'next1')).toBe('implement')
+  expect(await label(ui, 'next1')).toBe('Run the plan')
   await ui.unmount()
   await $.prompt.submit({ text: 'what does this function do?' } as any)
   ui = await $.ui.mount({ plugin: 'sattva', surface: 'terminal', ...BAND })
@@ -298,7 +299,7 @@ test('the band stays after a plain prompt in a session that works with the plan'
   await ui.unmount()
   await $.turn.complete(TURN)
   ui = await $.ui.mount({ plugin: 'sattva', surface: 'terminal', ...BAND })
-  expect(await label(ui, 'next1')).toBe('implement')
+  expect(await label(ui, 'next1')).toBe('Run the plan')
   expect(await ui.find({ key: 'plan-bar' })).toBeDefined()
   await ui.unmount()
 })
@@ -342,7 +343,7 @@ test('session binding: an argument-less implement takes the newest plan; a newer
   await $.prompt.submit({ text: '/sattva:implement' } as any)
   await $.turn.complete(TURN)
   const ui = await $.ui.mount({ plugin: 'sattva', surface: 'terminal', ...BAND })
-  expect(await label(ui, 'next1')).toBe('implement')
+  expect(await label(ui, 'next1')).toBe('Run the plan')
   await ui.unmount()
   dirs = ['2026-10-12-reminders']
 })

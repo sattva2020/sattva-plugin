@@ -24,11 +24,19 @@ into a project rule.
 Recommended first and marked `(Recommended)`:
 
 - **FAIL** — `Fix directly here — every finding, in this session` (Recommended when the findings are few and small) ·
-  `Fix critical only — wrong behaviour and security / architecture gate fails` (only when there are non-critical
+  `Fix critical only — wrong behaviour (critical silent lines too) and security / architecture gate fails` (only when there are non-critical
   findings too) · `Fix every finding in a clean session — /sattva:fix verify` (Recommended when the context is
   large or the findings are many) · `Finish an unfinished task — /sattva:implement <plan>` (only when a row is
-  `missing`) · `Stop here`. With `ceiling: reached` (checked first) or `rules menu: on this FAIL` the menu of `LOOP.md`
-  replaces this one.
+  `missing`) · `Stop here`. With `ceiling: reached` (checked first), `cause:`, `rules menu: on this FAIL` or `stall: reached` (checked last) the menu of `LOOP.md`
+  (for `cause:` the next item) replaces this one.
+- **FAIL with a `cause:` line** (no `ceiling: reached`; a rules-only FAIL has no `wrong` / `missing` row, so no `cause:`) — the
+  line of `collect.mjs --history` names the guilty lines: `cause: plan — <id> at <path:line>, …; intent — <id> at <path:line>, …`.
+  At most four options: (1) `Back to the intent — /sattva:intent <intent path>` (Recommended) when at least one line has
+  `Cause: intent`, otherwise `Back to the plan — /sattva:plan <plan path>` (Recommended); its text names every guilty line in one
+  phrase each, `<id>: <path:line> — <what is wrong in it>` (the reason is in the `Cause:` of that row in `## Report`), and when
+  findings of the code are open too it adds "then the code in one pass — `/sattva:fix verify`" · (2) `Fix only the code directly
+  here` — findings whose cause is the plan or the intent stay open; not offered in rush (`Pace: rush`), where the driver of the chain never edits code · (3) `Fix only the code in a clean session —
+  /sattva:fix verify` · (4) `Stop here`. No `cause:` line → the FAIL menu above, unchanged.
 - **PASS-UNPROVEN** — one `Prove now: <check>` option for each group of open rows that can be proven before
   production (a test to run, a read-only query against the database, `/sattva:security <plan>` for a security
   row, a local run) · `Accept as unproven (<n> rows: <short list>)` · on L `Run /sattva:review first` ·
@@ -62,7 +70,7 @@ After the choice:
 - `Accept as unproven` → the click is the confirmation the Accept section asks for (it names the rows); go to
   **Accept** without asking again.
 - `Fix directly here` → read `${CLAUDE_SKILL_DIR}/../fix/SKILL.md` and follow its **Verify findings mode** for this
-  plan in this turn (verify itself still edits nothing — the fix skill does, with its rules: regression check for a
+  plan in this turn (verify itself still edits no code — the fix skill does, with its rules: regression check for a
   behaviour finding, build / lint / tests, Implementation notes, one commit). Then run this verify again — the code
   changed — and show its menu.
 - `Fix critical only` → the same, with `verify critical` (fix mode for the critical findings only). The other
@@ -70,10 +78,16 @@ After the choice:
 - `Review`, `Security check` → run that skill now the same way (read its SKILL.md and follow it).
 - `Fix … in a clean session`, `Finish an unfinished task`, `Push` → not run here: the command becomes the `Next:`
   line (a clean session, or an irreversible step the human starts).
-- `Decide each open finding` (the ceiling menu of `LOOP.md`) → go to **Decide at the ceiling** of `ACCEPT.md`; the
+- `Decide each open finding` (the ceiling or stall menu of `LOOP.md`) → go to **Decide at the ceiling** of `ACCEPT.md`; the
   click is the confirmation to start, each finding is then asked there.
-- `Back to the plan — /sattva:plan <plan>` (the ceiling menu) → nothing is written: `Next: /sattva:plan <plan>`;
+- `Back to the plan — /sattva:plan <plan>` (the ceiling or stall menu) → nothing is written: `Next: /sattva:plan <plan>`;
   verify edits neither the plan nor the intent.
+- `Back to the intent — /sattva:intent <intent>` and `Back to the plan — /sattva:plan <plan>` (the cause menu) → nothing is
+  written: the command becomes `Next:`; verify edits neither the plan nor the intent. After the plan or the intent is
+  corrected, the open findings of the code go through `/sattva:fix verify`.
+- `Fix only the code directly here` / `Fix only the code in a clean session` (the cause menu) → as `Fix directly here` /
+  `Fix … in a clean session`; fix leaves the findings whose cause is the plan or the intent open (`Cause first` of its
+  Verify findings mode).
 - `Fix the whole class, then one last verify — /sattva:fix verify` (the rules menu of `LOOP.md`) → the same, in a
   clean session: `Next: /sattva:fix verify`.
 - `Accept the violation consciously` (the rules menu) → the click is the confirmation: go to **Accept a rule

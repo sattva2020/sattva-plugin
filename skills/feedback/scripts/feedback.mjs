@@ -79,7 +79,7 @@ export function context(pluginRoot, sessionId = '-') {
   const quoted = `'${script.replace(/'/g, `'\\''`)}'`; // single quotes: a `$` or a backtick in the path is never expanded
   return [
     ON,
-    `Agent feedback is on. Every Sattva chain skill (${CHAIN.join(', ')}) has a REQUIRED last step — also for an S change and a one-line edit: a short self-report about the TEXT OF THAT SKILL (what it told you, not the project), saved with the command below BEFORE your final answer. Do not skip it and do not replace it with a note in the chat.`,
+    `Agent feedback is on request. A Sattva chain skill (${CHAIN.join(', ')}) writes no self-report by itself: only when the owner asks for it in this chat (\`/sattva:feedback report\`, or in words), write a short self-report about the TEXT OF THAT SKILL (what it told you, not the project), saved with the command below before your final answer; do not replace it with a note in the chat.`,
     'One note per line, at most 10 lines. Kinds:',
     '- unclear — what in the skill text was unclear',
     '- deviated — where you departed from the skill, and why',
@@ -93,7 +93,6 @@ export function context(pluginRoot, sessionId = '-') {
     'EOF',
     'The command prints one line: your final answer MUST contain that line verbatim, on its own line — the only feedback output, no report text. If it prints an error, show that one line and carry on with the work.',
     'This write goes to the local feedback store: it is not an action outside the repository in the sense of the stop rule of implement and fix — do not stop and do not ask.',
-    'Judge: in /sattva:verify on M or L, run it after verify.md is written and the Final report is printed, and before the Step 6 menu — first the self-report of verify, then the Skill `sattva:feedback` with the args `auto <plan path>`. Its line (a second line when the Evolve offer is due) goes into the output, so the `Next:` line and the menu of verify stay last.',
     `plugin: ${pluginVersion()}`, // read back by coverage(): `summary --since` counts only the sessions of that version and later
     `session: ${session}`,
   ].join('\n');

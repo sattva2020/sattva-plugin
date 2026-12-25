@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { classify } from '../skills/sessions/scripts/triage.mjs';
+import { gitStep, initRepo } from './git-copies.mjs';
 
 const roots = [];
 after(() => { for (const r of roots) try { rmSync(r, { recursive: true, force: true }); } catch { /* Windows file locks */ } });
@@ -19,8 +20,8 @@ const commit = (cwd, msg) => git(cwd, 'commit', '-q', '--no-verify', '--allow-em
 // main with one commit and a session worktree on claude/c at the same commit
 function project() {
   const main = tmp();
-  git(main, 'init', '-q', '-b', 'main');
-  commit(main, 'start');
+  initRepo(main, '-b', 'main');
+  gitStep(main, ['commit', '-q', '--no-verify', '--allow-empty', '-m', 'start']);
   const wt = join(tmp(), 'c');
   git(main, 'worktree', 'add', '-q', '-b', 'claude/c', wt);
   return { main, wt };

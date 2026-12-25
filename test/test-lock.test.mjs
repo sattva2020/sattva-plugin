@@ -1,12 +1,12 @@
 // test-lock.mjs: one test run per machine (plan verify-infra, Task 3).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, utimesSync, rmSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync, readdirSync, writeFileSync, utimesSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
-import { acquire, readLock, lockPath } from '../skills/verify/scripts/test-lock.mjs';
+import { acquire, readLock, readQueue, lockPath } from '../skills/verify/scripts/test-lock.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'verify', 'scripts', 'test-lock.mjs');
 const dirs = [];
@@ -137,4 +137,41 @@ test('(h) the owner lets go after 1.5 s: the waiter gets the lock', async () => 
   assert.match(msgs[0], /^sattva: waiting for the test run of pid \d+ \(since .+\), at most \d+ min$/);
   r.release();
   await h.closed;
+});
+
+test('queue: the holder and the waiter are seen with their sessions, only {since, session} is written, the folder ends empty', async () => {
+  const { dir, file, env } = setup();
+  const q = `${file}.d`;
+  const h = await holder({ ...env, CLAUDE_CODE_HOST_SESSION_ID: 'local_holder' }, 2500);
+  const waiter = spawn(process.execPath, [SCRIPT, 'node', '-e', 'setTimeout(()=>{},2000)'], { env: { ...env, SATTVA_TEST_WAIT_MS: '60000', CLAUDE_CODE_HOST_SESSION_ID: 'local_waiter' }, stdio: 'ignore' });
+  const gone = new Promise((r) => waiter.on('close', r));
+  const seen = await until(() => { const x = readQueue(env); return x.queue.length === 1 && x.run?.session ? x : null; });
+  assert.deepEqual([seen.run.session, seen.queue[0].session], ['local_holder', 'local_waiter']);
+  assert.ok(!Number.isNaN(Date.parse(seen.run.since)) && !Number.isNaN(Date.parse(seen.queue[0].since)));
+  for (const n of readdirSync(q)) assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(q, n), 'utf8'))).sort(), ['session', 'since']);
+  await h.closed;
+  await gone;
+  assert.deepEqual(readdirSync(q), []);
+  assert.deepEqual(readQueue(env), { run: null, queue: [] });
+
+  // a waiter whose wait ran out leaves no record; a dead pid and a live one three hours old are not counted; a path is no session
+  const h2 = await holder(env, 6000);
+  assert.equal(acquire({ env, waitMs: 100, log() {} }).ok, false);
+  assert.ok(!readdirSync(q).includes(`${process.pid}.json`));
+  const dead = spawnSync(process.execPath, ['-e', '0']);
+  writeFileSync(join(q, `${dead.pid}.json`), JSON.stringify({ since: new Date().toISOString(), session: 'local_dead' }));
+  writeFileSync(join(q, `${process.pid}.json`), JSON.stringify({ since: new Date(Date.now() - 3 * 3600_000).toISOString(), session: 'local_old' }));
+  assert.deepEqual(readQueue(env).queue, []);
+  writeFileSync(join(q, `${process.pid}.json`), JSON.stringify({ since: new Date().toISOString(), session: 'C:/secret' }));
+  assert.deepEqual(readQueue(env).queue.map((r) => r.session), [null]);
+  h2.child.kill();
+  await h2.closed;
+
+  // the folder cannot be made (a file stands there): the run still gets the lock
+  const other = setup();
+  writeFileSync(`${other.file}.d`, 'x');
+  const l = acquire({ env: other.env, waitMs: 0 });
+  assert.equal(l.ok, true);
+  l.release();
+  assert.deepEqual(readQueue(other.env), { run: null, queue: [] });
 });

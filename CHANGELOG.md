@@ -5,6 +5,192 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.11] — 2026-12-25
+
+### Changed
+- **Cheaper orchestrator.** The orchestrator session and the driver of an agent or rush chain run on Sonnet, and their stages on the models of the economy table — with the plugin option `economy` or without it (a model you pick by hand still wins; an ordinary session without the option is not touched). The `validator`, `fix-reader` and `feedback-judge` agents run on Sonnet. From 200k of context, or once a day, an orchestrator with live children passes its role to a new session (Desktop; `SATTVA_SESSIONS=off` turns it off): it writes a summary, the new session takes over the children and tells them where to report. In a 1M window the "Hand off" button offers itself at 200k / 350k / 600k. More than 4 live child sessions → a warning, and new tasks only go to the queue. The feedback self-report and judge run only when you ask (`/sattva:feedback report`, `judge`). Child sessions in agent mode no longer send the start and "plan approved" messages: the Review Focus list and the `Tests:` line come with the end message.
+- **The side panel says what to do.** Buttons, statuses and verdicts read in plain words on five languages; a sign-off line names what is not proven, and a “Sign” button only puts the command into the prompt box, also for an intent that has no plan yet. One press runs `check`, `verify` or `implement` of this session's own task while there is no child session, or each one is known to lead another task; otherwise the command only goes into the prompt box. In the orchestrator view only “waiting for you” and “working” are open; the other blocks are lines with a number.
+
+### Fixed
+- `claude plugin validate` passes again: the state key `economyPicker` is declared in the types contract.
+
+## [0.10.10] — 2026-12-22
+
+### Changed
+- **«Waiting for you» holds only the owner's actions.** The orchestrator panel lists in one order, with a count, only what the owner must do; whole commands, no duplicates. Release steps in a plan name who does them and the event they wait for.
+
+## [0.10.9] — 2026-12-22
+
+### Added
+- **Form check before Approve.** `collect.mjs <plan> --form` checks a draft plan of level M or L without a model: header, every intent line in the reconciliation with evidence, `files:` and `check:` in every task, `Depends on` targets, whole task numbers (`7a` is not one), `proved by R<n>` steps. `/sattva:plan` runs it before Approve, fixes what it finds once, and shows the rest next to the Approve question; Approve stays allowed.
+- **Fewer returns to the plan.** Errors of the plan and of the understanding of the task are caught before the code:
+  `/sattva:intent` gets a `## Acceptance examples` section (`E-n`: input → expected result, signed by the same accept) and a
+  cross-read by three Sonnet readers after saving (questions only on their disagreements, at most 5, under a token
+  ceiling); `/sattva:plan` writes `## Assumptions` on M and L and `## Pre-mortem` on L, and on M prints the low-confidence
+  assumptions before Approve; `/sattva:check` checks them (K.5: an unconfirmed assumption, an unguarded pre-mortem reason,
+  an `E-n` no check names is a finding); `/sattva:verify` gives every live `E-n` its own line of the report.
+
+- **Worklist of the orchestrator (список дел оркестратора).** An item of the queue (`queue.mjs`) now has a criterion of done (up to 160 characters), an executor (`session`, `orchestrator`, `owner`), an optional source (`<file>#<section>`) and a way to close: `merge`, `verified` (a plan is `Status: verified` in the main branch), `file` (a file or a commit is in it) — by git on every triage — or `owner`, only by the owner's words verbatim in « » (`queue.mjs close <name> --owner "«…»"`); a session's «done» never closes an item. A lost proof opens the item again with the reason, a failure of git changes nothing; closed items stay 7 days. A `## Применение` section in the main branch with no item and no `queue.mjs skip "<file>#<section>" "<why not>"` is shown in the summary; `triage.mjs classify` gives one summary of five numbers (open, in work, stuck, closed in 7 days, without an item) — one line when nothing changed — and `queue.mjs digest` gives the owner three lines once a day. The side panel shows the criterion and the executor of an item and a «closed (7 days)» group. Limits: the cloud does not see the list, there is no schedule, scripts never call a model.
+
+- **Child sessions know their orchestrator.** In Desktop the mod adds one line to the context of every turn, from the app's own data (`parentSessionId`, `detached`): a child session knows its orchestrator on every turn, also after `/clear` and when the owner started it, and a session with live children knows that it is an orchestrator. A child's `Next:` is for its orchestrator; an action only the owner may take goes on a line `владельцу: <command> — [this session](#<id>)` above it (`skills/sessions/references/ORCHESTRATOR.md` § 7). In agent mode the parent of a run started by a message or an app event comes from the app's data, else from `from`; the answer gate also counts the quoted answer from the session the driver asked. CLI and cloud sessions are unchanged.
+
+### Changed
+- **Economy mode: implement and fix after verify go back to Sonnet.** A stage started at the top level (a typed command or a menu pick) sets the level both ways: `/sattva:implement` and `/sattva:fix verify` bring it back to Sonnet after an Opus stage, an Opus stage raises it again; verify and the other Sonnet stages leave it, a stage started inside another stage never changes it. The band names both models when the step runs on another model than the picker's (`economy · sonnet — step; picker opus`), and `/sattva-economy status` shows the same pair: the status line at the bottom of the app always shows the picker's model. This narrows the 0.10 rule «the model only goes up» for these two stages.
+- **Agent mode: fewer check runs before Approve.** With `Pace: agent` only: (1) after the intent is signed again, the next check run looks at the intent diff, the plan diff and the carried findings of the recorded `check run` line instead of running in full; (2) a late `rule-violation` or `improvements` finding (in plan text the last run did not change, not carried) becomes an `Open after run <N>: late — …` line in `## Risks`, printed under the Review Focus list, and does not hold FAIL, except rules on money, publishing and rights; (3) after its edits check sweeps the same rule or intent line over every task of the plan (`Swept F<n>` lines); (4) the plan author runs the rule checklist before check and writes `MUST lines: <n> checked`. `docs/sattva/2026-12-19-agent-entry-fewer-check-runs/measure.mjs` counts check runs and their cost from a session record. This narrows the check-rerun decision (full run after an intent change) for `Pace: agent` only.
+- **Two judged FAIL runs that do not converge stop the loop.** `collect.mjs --history` prints `stall: reached — <f> judged FAIL runs, not converging`, and the next verify's Step 1 `verifier: not called — stall: …`: the ceiling's table and menu without a third round. The ceiling of three stays; `cause:` and the rules menu come first; a plan edit, `--full` or every finding decided lifts it. This narrows the 0.9.31 decision that replaced the trend menu with the ceiling.
+- **Late non-critical findings go to Advisory before the first PASS too.** `late rule: on — no PASS yet`; a late finding in one of four cases — others' data, money, an irreversible action, access — stays FAIL.
+- **Side panel, orchestrator view: an archive instead of old tasks in «Waiting for you».** A verified task with release
+  steps open, whose sessions are all archived, leaves «Waiting for you» for a folded «Archive: N» line at the bottom (it
+  opens on a press; it also lists archived sessions with no task) and counts as done in the overall bar. It returns by
+  itself when a session is unarchived or a live session takes the task; the orchestrator's own tasks stay where they were.
+- The «this session» line names the command of its own task: when the last answer's `Next:` names another task's path, the
+  command of this session's plan is shown with the reason.
+- The «more chats with no task» line in the orchestrator view counts live sessions only.
+- **Side panel, orchestrator view: «Waiting for you» holds only the owner's actions.** An answer, the intent sign-off, Approve, `verify accept`, BLOCKED, the queue and a command only a person can start; merge, push to origin and the next step of the chain under `Pace: agent` leave it for «ready to merge» and «idle», a release step that waits for an event for «too early». An intent sign-off no longer hides behind ignored files.
+- **Side panel: a command is exact and whole.** An unsigned intent offers `/sattva:intent accept <intent>` (not `/sattva:plan`); an open question has no command — the person answers in the session; a session that shares a folder with others does not take their unsaved plans as its own; the command wraps in a narrow panel instead of being cut.
+- **Side panel: one order and one count.** Every line of «Waiting for you · N» stands in one order (the longest wait first, an unknown time after, not recognised last, with no command, outside N: «(+K not recognised)»); the same action of the same task is one row, not two; a FAIL the owner accepted is not red.
+- **Plans: `## Release` lines name who does the step.** ` — by: owner|orchestrator` and, when a step waits for an event, ` — after: <event>` before ` — check:` (`/sattva:plan` template); a plan without the marks is read as before — merge and push are the orchestrator's, the rest the owner's.
+
+### Fixed
+- **rush / agent — two answers to one question.** The hook refuses to start a stage when the human answered one question twice and differently (the menu and a chat message, e.g. a reply button pressed as the menu opened — the R2 run of 19.12), or when the `Answer:` lines are not the question and the answer as they are; the driver asks again with both answers.
+
+## [0.10.8] — 2026-12-18
+
+### Added
+- **Orchestrator mode (`/sattva:sessions`).** A queue of tasks (`queue.mjs`): a task waits for a named branch to be merged
+  or for the owner's decision, and a condition is met only when git proves it (a branch with no commits of its own is not
+  merged; no branch or no answer from git — «cannot check»; a cycle is refused). The orchestrator starts ready tasks
+  itself, only the owner's, at most four live; a task that did not start waits for you with its command. Attempts are
+  counted per task — three failures stop it, a refusal of permissions is never repeated or worked around, a repeat needs a
+  new cause. The rules for the orchestrator (the brief of a child, the report, questions, attempts, fewer wake-ups) are in
+  `skills/sessions/references/ORCHESTRATOR.md`. A «too early» mark can wait for a branch (`--after`) and clears itself
+  once it is merged. The side panel shows the queue. The triage no longer sends a child a step only a person can run,
+  nor `fix verify` to a plan accepted with its findings; a session whose base branch is not merged is not credited with
+  the tasks of `main`; a grandchild says who started it in every list. Limit: the cloud does not see the queue — it lives
+  in the common git folder of this computer.
+- **Agent mode — `--agent`: the chain runs from a signed intent to verify PASS with no command from the human.**
+  `/sattva:intent --agent` writes `Pace: agent` into the intent header; `/sattva:intent accept` records the human's
+  words verbatim (`accept: «…»`) and commits the intent; `/sattva:start --agent <intent.md>` — typed or sent by another
+  session — drives plan → check → Approve (by itself on check `verdict: PASS`, at most 2 rounds) → implement → verify
+  → fix with the rush driver (`RUSH.md` § Agent). `rush.mjs agent` admits only an intent whose first accepted commit
+  has `Pace: agent` and the verbatim accept and whose text is still the signed one (`changed after accept` until the human
+  accepts again); the plan stage asks its questions in one batch and keeps the answers in the draft plan. `rush.mjs pace`
+  prints `pace: agent`, and `Status: abandoned` → `pace: normal — abandoned`. The parent session gets only the start, one message after Approve with the plan's Review Focus list and `Tests:` line, every stop or question, and the end. Plan,
+  implement and fix keep `disable-model-invocation: true`; push, merge and release stay the human's.
+- **Side panel — orchestrator view.** A session with child sessions sees lists instead of the usual view: waiting for you,
+  working, test runs and the queue for them, ready to merge, too early, idle, and the cost of the whole family at API
+  prices. A press on a row opens that session and, for a waiting one, copies its command first. `/sattva:sessions` can
+  mark a waiting session "too early" with a reason (`sattva-early.json` in the git folder); its step is not sent while
+  the mark stands. Opening a session is checked on Windows, not on macOS.
+- **Side panel — task map.** A block "Task map · whole project" ("Карта задач · весь проект") between "Waiting for you" and
+  the child sessions: one station per task folder of every worktree of the repository, on a vertical line — done, in progress,
+  waits for you, or unknown (a task whose state cannot be read is never drawn as done). A click on a station shows the task's
+  `Why:` line (new in the `intent.md` and `plan.md` headers) and its stages. "done: N" opens the last 8 finished tasks; older
+  finished ones are only counted. The "N more" button under the stations opens the remaining stations. "Ahead" shows the
+  milestones of `docs/roadmap.md` that no task has started, and only exists when that file does. The top bar says "tasks of
+  this session" because it still counts only this session's family.
+- **`/sattva:fix verify` — an independent reader of the fix.** When the fix changed code, the new agent `sattva:fix-reader`
+  (Opus, read-only) reads only that fix and the list of findings before the commit: is each finding really closed, what
+  about neighbouring inputs and places of the same class, what did the fix break itself. What it proves is fixed in the
+  same pass; at most two launches, the rest is left for verify. Its answer never goes to the verifier. No agent or no
+  answer → one line in the report, and the fix goes on.
+- **verify — the judge asks what the plan is silent about.** Four questions on every M and L: data of others, work that outlives its
+  lock or lease, a repeat after an unclear outcome, a read that stops at its limit. A finding is critical (FAIL) only when it erases
+  others' data, charges twice, repeats an irreversible action or opens someone else's data, and comes with a reproduction; the rest is
+  `Advisory: silent …`. `Declined to judge` lists what the judge noticed and set aside. The Final report shows both one by one.
+  The whole code is asked about once, later runs only about what changed. `/sattva:fix verify` fixes the critical ones and asks once when
+  reasonable fixes behave differently, also for a `wrong` line of those four cases that the plan leaves open.
+- **plan — `## Review Focus`.** Up to five inputs or failures the tasks imply and no test touches, each with the expected behaviour and a
+  test (or, without tests, a manual check) in the task that owns the code. The list is shown before Approve; `/sattva:check` reports
+  a line without its test, and verify gives `missing` to a task whose promised test is not there. Older plans stay valid.
+- **`/sattva:qa` — past failures and the full path.** Failures the module already had, found in its fix commits and the project's
+  notes, get cases `Covers: past failure` with the source, and at least one required case walks the user's path from start to end.
+
+### Changed
+- **The cause of a finding is visible from the first FAIL.** Each `wrong` / `missing` line of the verifier now carries `Cause: code`, `Cause: plan — <path:line> — "<words>" — <why>` or `Cause: intent — …` (plan or intent only with a quoted line that opens; in doubt it is `code`). `collect.mjs --history` prints one `cause:` line after `trend:` for a judged FAIL that blames the plan or the intent, and the FAIL menu then leads first to `/sattva:intent` or `/sattva:plan` ("back from verify": was → now, one question, no new `/sattva:check`). `/sattva:fix verify` leaves such a finding open and names the command. This partly replaces I-5 and D3 of `docs/sattva/2026-12-14-verify-rounds/intent.md`: for findings whose cause is the plan or the intent there is no change of approach without a question. The verdict, the row count and the ceiling do not see the cause.
+- **One full test run per task (plans with `full run — once` in `Settings:`).** implement and fix run only the tests of the touched files (`collect.mjs <plan> --touched -- <command>`); verify merges a fresh `main` into the branch (`main-in.mjs`), the judge looks first, and the one full run (`--tests`) comes after a clean judge. After the merge into `main` the run counts on the same code; after a red run the fix repeats the failed tests and the touched ones, then one new full run follows: PASS comes only from a green full run on the code of now, and a run made anew on code that was red says so. Tests no runner takes by their path (Rust, Java, C#, `conftest.py`) wait for the full run. Old plans and projects with `test:fast` keep the old order.
+- **No code breaks beyond a fixed bug.** A test is written and seen red before the code; the code is broken back only for the test of a fixed bug that was never seen red before the fix, once per test, restored in `finally`.
+- **Number of tests by the cost of a mistake.** Each task of an M or L plan names its tests (`Tests: <n>`): 0 for text, 1 for ordinary code, up to 3 more for money, publishing and rights; the owner sees the dangerous cases before Approve.
+- **verify: red tests that were red before the task no longer cancel the judge.** `red-in-base.mjs` runs the red tests on the
+  base commit in a temporary worktree and compares name and error. All the same → the `test:` line is `unproven`, the judge is
+  called, and the verdict is never above PASS-UNPROVEN. One test differs, a red test lies in a file the task changed, the task
+  changes the installed packages, or the run is red for something else too → FAIL as before. A cause written by the agent proves nothing.
+- **verify: a test run is ended only when it hangs** — 10 minutes without output (`SATTVA_CHECK_IDLE_MS`) or 60 minutes in total
+  (`SATTVA_CHECK_TIMEOUT_MS`, was 10 minutes) — and the report says how far it got. The whole output stays in the files named
+  by `test log:`, so nothing is run again to read its counts.
+- **verify counts a run recorded by its script** in implement, fix or verify on the same content, node version and variables,
+  up to 7 days old: `counted: run of <sha7>, <date>`. Implement makes its full run with `collect.mjs <plan> --tests`.
+- **verify: missing environment variables are seen before the run.** Variables the code requires and this machine does not have
+  get a placeholder (`env-stubs.mjs`), remembered on this machine; real values and `.env` files are never read.
+- **verify waits for the tests and the judge inside one turn** (`in-turn.mjs`, agents in the foreground), so it keeps its own
+  model to the end; the sweep runs security first, then the judge and the review finder together.
+- **`npm test` does not repeat a green run.** `test/run.mjs` runs the test files one process per file and keeps a record of every
+  file that passed in the git directory of the repository (shared by all its worktrees, never in the tree). A file is
+  counted, not run, while everything it asked for is unchanged: the modules it loaded, the files and folders it read, the files
+  it found missing, itself or through its node children. So a change runs only the test files it can reach, and a branch that
+  was green in one folder counts in another one after the merge (LF or CRLF on disk is the same file, as in git). A test that
+  did something the tracer cannot see into runs after any change. A failed file is never counted. The first and
+  last output lines start with `sattva tests:` and say how many files were counted and run, from which commit and date.
+  `npm run test:full` runs everything without reading the records; CI (`CI=true`) always does.
+- **Tests do not read the real `~/.claude`** (an empty settings folder and a git config without background gc are set for every
+  test file); a test that does fails the run. The slowest test files are split (`dispatch-protection`, `verify-collect`,
+  `verify-stage-order`, `sessions-triage-git`, `owner`); no test or assertion was removed.
+- **verify**: the `test:` line carries the `sattva tests:` line of the project's runner; `collect.mjs` starts fewer `git`
+  processes (answers about a full commit sha are remembered, one `rev-parse HEAD` per operation; the list of `.env` files is
+  taken once before the checks and once after them: 32 starts instead of 52 on a small repository without checks).
+- **`/sattva:fix verify` — a class that came back gets a new approach.** A class of finding that was already in the last
+  judged run is not patched again: fix writes down every input and place and changes the solution itself, with one line
+  in the report and no question.
+- **rush — no early check after the last task.** The final verify comes right after it and judges the same tasks: in six runs
+  on real plans and live checks that point found nothing wrong. The points in the middle of a plan stay; a plan of up to
+  three tasks with no Commit Plan now has no early check.
+- **Economy label under the plan's title.** "economy · opus" stands on the left under "Sattva · L · draft", beside the context
+  bar, instead of a row of its own below the buttons. A failed switch, and a session with no plan band, keep their own row.
+- **`/sattva:fix verify` runs the project's quick rule tests** after the fix — the ones the project rules name, or its guard
+  tests — and never the full suite.
+- **`/sattva:qa-check` — a failed case no longer ends the picture.** The run goes on, a case that depends on the failed one becomes
+  `Blocked` with the reason, and all defects end up in one list, `## Defects` of `qa-check.md`.
+
+### Fixed
+- **verify**: a commit that only adds lines to `## Checks` of `verify.md` (`refs:`, `open:`) is no longer one more run in
+  `--history`, so the ceiling does not come a run early; a new run changes the header, `## Report`, `## Verdict` or `cost:`.
+- **verify**: the judge's answer is found in its journal again. Claude Code now takes a subagent's answer by the tool call
+  `SubagentHandback`; `answer.mjs` looked only for a closing text and the answer had to be retyped. The same holds for the other
+  Sattva agents.
+- **verify**: a missing green full run is always made. When the judge left nothing open but the full run was `not run`,
+  `unproven` or `pass (not recorded: …)`, and `main` was then merged or a stray file removed, the next verify answered
+  `nothing to judge` and never ran it; now it makes the full run, after the judge only when the merge brought a rule file
+  or a file of the task.
+- **`rush.mjs` no longer reads a neighbour task's history.** `git log --follow` takes a new plan or intent that looks like
+  another one for its copy; the walk now ends at the commit where the file appears, and only a real move is followed.
+  `pace`, `agent` and `summary` share it. A moved folder with a non-ASCII name is read with git's default `core.quotePath` too.
+
+## [0.10.7] — 2026-12-14
+
+### Changed
+- **Side panel — only tasks are counted.** "Готово N из M" and its bars count tasks only (folders `docs/sattva/<date>-<name>`, each
+  once). A session with no task folder — live, archived, or one nobody could read — is not in M: it is one line, "ещё чатов
+  без задачи: N, задача неизвестна у K". A chat that waits for you still shows in "Ждут вас". No task at all: no bar, the line stays.
+  The cached whole count is version 2 (a count made by the old rule is not shown).
+
+### Fixed
+- **Side panel — the count no longer jumps with the load.** A run that could not read everything counted the unread sessions
+  as units of their own, so "Done 0 of 58" came after "Done 28 of 65". Now the script answers how much is still unknown
+  (`pending`) and the last whole count (`whole`); the panel draws the last whole count with "считаю, осталось прочитать N"
+  until a run reads everything. What a run read (git state, tasks) is kept in a file under the Claude config folder and not
+  read again while the session did nothing (10 min), so runs add up and survive a restart of the mod. A live session in a
+  folder outside git no longer holds the count open; an owner record nobody had time to read counts as unknown.
+- **Side panel — sessions not read.** The panel read the git state of the live sessions one after another inside 15 s; on
+  a family of 13 only 4 were read, the rest silently became "unknown" and "Waiting for you" said "nobody is waiting".
+  The live sessions are now read side by side (threads, 20 s), a plan with a FAIL verdict costs 3–5 git starts for the whole
+  session instead of 2 per plan, and when some session could not be read the panel says "checked 4 of 13" instead of "nobody
+  is waiting" (also for FACTS_MAX, read errors and a session outside a git folder).
+- **Side panel — "in progress".** A task whose verify passed but whose release steps are open waits for you; it no longer
+  counts as in progress because a working session once touched its folder. A working session counts for one task: its
+  newest open one.
+- **`/sattva:verify` — in a git worktree a green run on unchanged code is no longer repeated.** The record of the last pass was
+  written to a broken path there and silently lost, so every verify in a worktree ran the whole build, tests and lint again.
+
 ## [0.10.6] — 2026-12-14
 
 ### Added

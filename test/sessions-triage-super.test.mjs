@@ -3,10 +3,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, renameSync, copyFileSync, symlinkSync } from 'node:fs';
-import { join, dirname, delimiter } from 'node:path';
+import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { facts } from '../skills/sessions/scripts/triage.mjs';
+import { dirLink } from './dir-link.mjs';
+import { gitStep, initRepo } from './git-copies.mjs';
 
 const WIN = process.platform === 'win32';
 const roots = [];
@@ -16,7 +18,7 @@ const git = (cwd, ...a) => {
   const r = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'protocol.file.allow=always', ...a], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
 };
-const repo = () => { const r = tmp(); git(r, 'init', '-q', '-b', 'main'); git(r, 'commit', '-q', '--allow-empty', '-m', 'start'); return r; };
+const repo = () => { const r = tmp(); initRepo(r, '-b', 'main'); gitStep(r, ['commit', '-q', '--allow-empty', '-m', 'start']); return r; };
 const worktree = (of, branch) => { const d = join(tmp(), 'wt'); git(of, 'worktree', 'add', '-q', '-b', branch, d); return d; };
 // the superproject, another worktree of it, and a session worktree of its submodule, outside both
 const nested = () => {
@@ -26,7 +28,7 @@ const nested = () => {
   return { up, other: worktree(up, 'other'), wt: worktree(join(up, 'm'), 'claude/s') };
 };
 // repository with a link in it to `target`
-const linked = (target) => { const up = repo(); const link = join(up, 'ln'); symlinkSync(target, link, 'junction'); return { up, link }; };
+const linked = (target) => { const up = repo(); const link = join(up, 'ln'); dirLink(target, link); return { up, link }; };
 
 // Plants node under the name git in `holder`/bin, ahead of the real git on PATH, and looks at the sessions in `dirs` one
 // after another. NODE_OPTIONS makes the planted git leave a marker. → did it start while triage looked at the last one?

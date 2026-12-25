@@ -1,19 +1,24 @@
 // Sattva band above the prompt: the plan's next commands as buttons, and the offer to move the task to a clean
-// session when the context has grown. A button only fills the box; you send it. sattva.ts publishes the buttons
-// and the active plan into $.state and checks the agent's handoff answer; this file draws and starts things.
+// session when the context has grown. A button of the band only fills the box; you send it. The side panel's buttons for
+// this session's own check, verify and implement send at once (press, runsNow) while the panel knows that there is no child
+// session, or that each one leads another task; everything else there fills the box too.
+// sattva.ts publishes the buttons and the active plan into $.state and checks the agent's handoff answer; this file draws
+// and starts things.
 import type { EngineInterface, Register } from 'claude-code'
+import type { Lead } from '../types'
 import { coldText, handoffPrompt, kTokens, levelFor, thresholdsFor } from './handoff.ts'
-import { strings, type Lang } from './i18n.ts'
-import { openPane } from './panel.tsx' // a cycle (panel.tsx imports chip, langOf, pick): both sides use it only at run time
+import { actionName, statusName, strings, type Lang, type Strings } from './i18n.ts'
+import { openPane, TICK_MS } from './panel.tsx' // a cycle (panel.tsx imports chip, langOf, pick): both sides use it only at run time
+import { folder, parsePlan, sessionPlan, slash, type Plan } from './plan.ts'
 import { afterClear } from './sattva.ts' // a cycle too
 
 const IDLE = { level: 0, tokens: 0, window: 0, shown: 0, pending: null, cold: null }
 const BUSY = new Set(['pending', 'running', 'waiting'])
 
-// The band's look, pure: a chip names the stage (the full command with its plan path goes into the box), bars fill
+// The band's look, pure: a chip names what the command will do (the full command with its plan path goes into the box), bars fill
 // by fraction — Svg on the desktop, block glyphs in the terminal — and the context bar warms up with the handoff level.
 type Tone = 'success' | 'suggestion' | 'warning' | 'error'
-export const chip = (cmd: string, status = 'status') => (cmd === '/sattva-status' ? status : cmd.match(/^\/sattva:([a-z]+)/)?.[1] ?? cmd)
+export const chip = (cmd: string, t: Strings, planStatus?: string | null) => actionName(t, cmd, planStatus)
 export const pct = (f: number) => `${Math.round(Math.max(0, Math.min(1, f)) * 100)}%`
 export const toneFor = (level: number): Tone => (level >= 2 ? 'error' : level === 1 ? 'warning' : 'suggestion')
 export const barText = (f: number, cells: number) => {
@@ -31,13 +36,124 @@ export async function langOf($: EngineInterface): Promise<Lang> {
   return (await $.state.get({ plugin: 'sattva', key: 'lang' }).catch(() => ({ value: undefined }))).value ?? 'en'
 }
 
+// Do the band's title and bars show now? economy-band.tsx asks too: then its label stands under our title, not in a row of its own.
+export async function bandShown($: EngineInterface, props: { isWorking?: boolean; hasSurvey?: boolean }): Promise<boolean> {
+  if (props.isWorking || props.hasSurvey) return false
+  const { value: buttons = [] } = await $.state.get({ plugin: 'sattva', key: 'buttons' })
+  if (buttons.length > 0) return true
+  const { value: plan = '' } = await $.state.get({ plugin: 'sattva', key: 'plan' })
+  const { value: ho = IDLE } = await $.state.get({ plugin: 'sattva', key: 'handoff' })
+  const { value: pr = null } = await $.state.get({ plugin: 'sattva', key: 'progress' })
+  return plan !== '' && ho.pending === null && ((ho.cold !== null && !!pr?.next) || ho.level > ho.shown)
+}
+
+// `implement` means two things: of a verified plan it is the release steps. The plan is the one the command names, else
+// this session's own; for any other command nothing is read.
+export async function planStatus($: EngineInterface, cmd: string): Promise<string | undefined> {
+  if (!/^\/sattva:implement\b/.test(cmd)) return undefined
+  try {
+    const dir = slash(cmd).match(/docs\/sattva\/([^/\s]+)\//)?.[1]
+    if (!dir) return (await sessionPlan($))?.status
+    const file = `docs/sattva/${dir}/plan.md`
+    return parsePlan(file, await $.fs.read(file))?.status
+  } catch {
+    return undefined
+  }
+}
+
 const clear = ($: EngineInterface) => $.state.set({ plugin: 'sattva', key: 'buttons' }, [])
 
-export async function pick($: EngineInterface, cmd: string) {
+// true: the command is in the box, behind what was typed there
+export async function pick($: EngineInterface, cmd: string): Promise<boolean> {
   const box = await $.prompt.read()
   const filled = await $.prompt.fill({ text: box.text === '' ? cmd : ` ${cmd}`, mode: 'append' })
   if (filled.isFilled) await clear($)
   else $.ui.toast(`Sattva: ${cmd}`) // no box or a dialog holds it: show the command instead of running a model turn
+  return filled.isFilled
+}
+
+// ---- a press of the side panel that sends: the closed list (I-8), everything else only fills the box (I-9)
+const DIRECT = new Set(['check', 'verify', 'implement'])
+
+// Whether this command goes out by itself: a step of the list, over this session's own plan and nothing else. A command
+// with no path would take the repo's newest plan, which may be another's; implement of a verified plan releases.
+export function runsNow(cmd: string, plan: Plan | null): boolean {
+  if (!plan) return false
+  const [name = '', ...args] = cmd.trim().split(/\s+/)
+  const skill = name.match(/^\/sattva:([a-z]+)$/)?.[1]
+  if (!skill || !DIRECT.has(skill) || !args.length) return false
+  if (skill === 'implement' && plan.status !== 'approved' && plan.status !== 'implementing') return false
+  const dir = `docs/sattva/${folder(plan.file)}`
+  const own = [dir, `${dir}/plan.md`, `${dir}/intent.md`]
+  return args.every((a) => own.includes(slash(a)))
+}
+
+// after the app took a command the session may still say `idle` until its turn starts: a press in that gap starts no
+// second run
+const GAP_MS = 10000
+let sending = false // from a press until the app has answered: a second press does nothing
+let takenAt = -Infinity
+
+// idle as the app says it now; a state it does not say is not idle
+async function isIdle($: EngineInterface): Promise<boolean> {
+  try {
+    return ((await $.session.info()) as { state?: { status?: string } }).state?.status === 'idle'
+  } catch {
+    return false
+  }
+}
+async function notSent($: EngineInterface, cmd: string) {
+  const t = strings(await langOf($))
+  if (await pick($, cmd)) $.ui.toast(t.notSent)
+}
+async function send($: EngineInterface, cmd: string) {
+  const [name = '', ...args] = cmd.trim().split(/\s+/)
+  try {
+    await $.command.run({ command: name.slice(1), args: args.join(' ') })
+    takenAt = await $.clock.now()
+  } catch {
+    await notSent($, cmd).catch(() => undefined)
+  } finally {
+    sending = false
+  }
+}
+
+// Known to lead another task than this one: a plan or an intent of the child was read, and neither those nor its commits
+// hold this one. Its state is not asked: a session the app calls idle may still run its stage in the background, or may have
+// taken a task and written nothing yet.
+function leadsAnother({ plans, committed }: Lead, task: string): boolean {
+  return !!plans?.length && !!committed && !plans.includes(task) && !committed.includes(task)
+}
+
+// A task a child session leads is not this session's own (I-8), though the session is bound to it. So a step is sent at once
+// only on fresh and complete data about child sessions that say there is none, or that each one leads another task; anything
+// else puts the command in the box. Fresh: the last read came, at most three ticks ago. No `leads` in it: no child session
+// that is not archived. rows null: nothing was read — the terminal has no child sessions, on the desktop it cannot be told.
+// Without any panel data the pane draws no button, so no press of it comes that way.
+async function noChildLeads($: EngineInterface, task: string): Promise<boolean> {
+  const { value: d = null } = await $.state.get({ plugin: 'sattva', key: 'panel' })
+  if (!d) return true
+  if (d.rows === null) return !(await $.session.surfaces()).includes('desktop')
+  if (d.stale || (await $.clock.now()) - d.at > 3 * TICK_MS) return false
+  return (d.leads ?? []).every((k) => leadsAnother(k, task))
+}
+
+export async function press($: EngineInterface, cmd: string) {
+  if (sending) return
+  sending = true
+  let handed = false // the run is scheduled: send lets go itself
+  try {
+    const plan = await sessionPlan($).catch(() => null) // read now: the panel's data are older
+    // a child leads it, or it is not known that each one leads another task: the box
+    const own = plan && (await noChildLeads($, folder(plan.file)).catch(() => false)) ? plan : null
+    if (!runsNow(cmd, own)) return void (await pick($, cmd))
+    if (!(await isIdle($))) return await notSent($, cmd)
+    if ((await $.clock.now()) - takenAt < GAP_MS) return
+    $.clock.after(0, () => void send($, cmd))
+    handed = true
+  } finally {
+    if (!handed) sending = false
+  }
 }
 
 // Asks the agent to bring plan.md up to date; sattva.ts's turn.complete runs /clear once it answers the marker.
@@ -74,6 +190,9 @@ async function openPanel($: EngineInterface) {
 }
 
 export const register: Register = (on, options) => {
+  // a reload or another test starts over
+  sending = false
+  takenAt = -Infinity
   on('session.measure', async ($, e, next) => {
     try {
       const { tokens, window } = e.context
@@ -121,18 +240,19 @@ export const register: Register = (on, options) => {
     const { Box, Button, Text, Svg } = $.ui.resolve(e)
     const lang = await langOf($)
     const t = strings(lang)
-    if (buttons.length === 0 && !offer && !cold) {
+    if (!(await bandShown($, e.props))) {
       // a fresh session in a repo with a plan it has not worked with: one dim row, gone with the first prompt
       const { value: unbound = '' } = await $.state.get({ plugin: 'sattva', key: 'unbound' })
       if (!unbound) return next(e)
       const drop = () => $.state.set({ plugin: 'sattva', key: 'unbound' }, '')
       const name = unbound.match(/([^/\s]+)\/plan\.md$/)?.[1] ?? unbound
+      const go = chip(unbound, t, await planStatus($, unbound))
       const rest = await next(e)
       return (
         <Box flexDirection="column">
           <Box key="unbound" flexDirection="row" alignItems="center" columnGap={1}>
             <Text dimColor wrap="truncate-end">{t.unbound(name)}</Text>
-            <Button key="unbound-go" label={chip(unbound, t.status)} variant="secondary" onPress={async () => { await pick($, unbound); await drop() }} />
+            <Button key="unbound-go" label={go} variant="secondary" onPress={async () => { await pick($, unbound); await drop() }} />
             <Box flexGrow={1} />
             <Button key="unbound-dismiss" label="×" role="dismiss" dimColor onPress={drop} />
           </Box>
@@ -168,17 +288,26 @@ export const register: Register = (on, options) => {
             <Button key="handoff-later" label={t.later} dimColor onPress={() => $.state.set({ plugin: 'sattva', key: 'handoff' }, { ...ho, shown: ho.level })} />,
           ] : undefined),
       )
-    const title = pr ? `Sattva · ${pr.level} · ${pr.status}${(pr.cost ?? 0) > 0.005 ? ` · $${pr.cost.toFixed(2)}` : ''}` : 'Sattva'
+    const title = pr ? `Sattva · ${pr.level} · ${statusName(t, pr.status)}${(pr.cost ?? 0) > 0.005 ? ` · $${pr.cost.toFixed(2)}` : ''}` : 'Sattva'
+    // the economy label stands under the title, beside the context bar; a failed switch keeps its own row (economy-band.tsx)
+    const { value: model = '' } = await $.state.get({ plugin: 'sattva', key: 'economyModel' })
+    const { value: note = '' } = await $.state.get({ plugin: 'sattva', key: 'economyNote' })
+    const { value: picker = '' } = await $.state.get({ plugin: 'sattva', key: 'economyPicker' })
+    const economy = model && !note ? <Text key="economy" dimColor wrap="truncate-end">{t.economyNow(model, picker)}</Text> : null
     const rows = []
     rows.push(
       wide ? (
         <Box key="bars" flexDirection="row" columnGap={2}>
-          <Box width={38}><Text dimColor wrap="truncate-end">{title}</Text></Box>
+          <Box width={38} flexDirection="column">
+            <Text dimColor wrap="truncate-end">{title}</Text>
+            {economy}
+          </Box>
           <Box flexDirection="column">{bars}</Box>
         </Box>
       ) : (
         <Box key="bars" flexDirection="column">
           <Text dimColor wrap="truncate-end">{title}</Text>
+          {economy}
           {bars}
         </Box>
       ),
@@ -199,11 +328,13 @@ export const register: Register = (on, options) => {
         <Text key="cold-note" dimColor wrap="truncate-end">{t.cleanNote}</Text>,
       )
     }
+    // named before the tree is built: the name of `implement` needs its plan's status
+    const labels = await Promise.all(buttons.map(async (cmd) => chip(cmd, t, await planStatus($, cmd))))
     if (buttons.length > 0)
       rows.push(
         <Box key="next" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1}>
           {buttons.map((cmd, i) => (
-            <Button key={`next${i + 1}`} label={chip(cmd, t.status)} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => pick($, cmd)} />
+            <Button key={`next${i + 1}`} label={labels[i]!} variant={i === 0 ? 'primary' : 'secondary'} onPress={() => pick($, cmd)} />
           ))}
           {options?.panel !== false && paneUp !== true ? (
             <Button key="panel-open" label={t.panelChip} variant="secondary" onPress={() => openPanel($)} />

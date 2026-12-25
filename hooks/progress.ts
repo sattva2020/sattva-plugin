@@ -1,7 +1,7 @@
 // The overall progress and the stage trail of the side panel, pure: what stage a task is at, and how a bar and a trail look
 // as a picture (the desktop) and as text (everywhere else).
 // segSvg and trailSvg follow kevinmedeiros/claude-mods plugins/roadmap/hooks/roadmap.ts (MIT); see THIRD_PARTY_NOTICES.md
-import type { Step, Trail } from '../types'
+import type { Station, Step, Trail } from '../types'
 import type { Strings } from './i18n.ts'
 import { HEX } from './next.tsx' // a cycle (next.tsx → panel.tsx → here): read inside functions only
 
@@ -82,3 +82,40 @@ export const trailSvg = (steps: Step[], t: Strings, width: number): string => {
     '</svg>'
   )
 }
+
+// The task map (hooks/panel.tsx): a station is a dot on a vertical line, the title and a word at its side.
+export type StationState = Station['state'] | 'ahead'
+export type StationPos = 'first' | 'mid' | 'last' | 'only'
+const GREY = '#888888'
+export const stationColor = (state: StationState): string =>
+  ({ done: HEX.success, doing: HEX.suggestion, waits: HEX.warning, unknown: GREY, ahead: GREY })[state]
+
+// one 16-wide cell of the line: the line through the middle (none above the first dot, none below the last), the dot on it.
+// unknown is a grey filled dot with a question mark, ahead is an empty grey ring: unknown never looks done or ahead.
+export const stationSvg = (state: StationState, pos: StationPos, height: number): string => {
+  const cy = Math.round(height / 2)
+  const from = pos === 'first' || pos === 'only' ? cy : 0
+  const to = pos === 'last' || pos === 'only' ? cy : height
+  const c = stationColor(state)
+  const dot = state === 'ahead'
+    ? `<circle cx="8" cy="${cy}" r="5" fill="none" stroke="${c}" stroke-width="2"/>`
+    : `<circle cx="8" cy="${cy}" r="6" fill="${c}"/>` +
+      (state === 'unknown' ? `<text x="8" y="${cy + 3}" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="9" font-weight="700" fill="#ffffff">?</text>` : '')
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="${height}" viewBox="0 0 16 ${height}">` +
+    (to > from ? `<line x1="8" y1="${from}" x2="8" y2="${to}" stroke="${GREY}" stroke-width="2"/>` : '') +
+    dot + '</svg>'
+  )
+}
+
+// the word at a station: done → "done"; else the stage the task is at (and the code count); no stage to name → "unknown"
+export const stationWord = (s: Pick<Station, 'state' | 'steps'>, t: Strings): string => {
+  if (s.state === 'done') return t.stReady
+  const steps = s.steps ? trailOf(s.steps) : []
+  const cur = s.state === 'unknown' ? null : currentStep(steps)
+  return cur ? `${stepName(cur, t)}${cur.count ? ` ${cur.count}` : ''}` : t.stUnknown
+}
+
+const DOT = { done: '●', doing: '●', waits: '●', unknown: '?', ahead: '○' } as const
+export const stationText = (state: StationState, word: string, title: string, pos: StationPos): string =>
+  `${pos === 'last' || pos === 'only' ? '╰─' : '├─'} ${DOT[state]} ${title} — ${word}`

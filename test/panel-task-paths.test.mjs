@@ -38,7 +38,8 @@ function session(file, config = []) {
   commit(dir, 2, file, PLAN);
   return { sessionId: name, parentSessionId: 'me', isArchived: true, originCwd: root, worktreePath: dir, branch: `claude/${name}`, sourceBranch: 'main', isRunning: false, createdAt: H(1), lastActivityAt: H(3) };
 }
-const total = (s) => panelData({ self: 'me', originCwd: root, sessions: [s] }, { states: new Map(), sent: {}, ownerOf: () => null, cwd: root }).total;
+// the scale holds tasks only (user, 2026-12-12): a session whose task cannot be told is a chat with unknown, not a task
+const total = (s) => { const d = panelData({ self: 'me', originCwd: root, sessions: [s] }, { states: new Map(), sent: {}, ownerOf: () => null, cwd: root }); return [d.total, d.chats]; };
 
 const SHAPES = [
   'sub/docs/sattva/t/plan.md', 'packages/a/docs/sattva/t/intent.md', 'sub/docs/sattva/2026-12-10-оплата/verify.md',
@@ -48,7 +49,7 @@ for (const file of SHAPES) {
   test(`an unfinished task at ${file} is never done`, () => {
     const s = session(file);
     assert.equal(tasksOf(s, root), null);
-    assert.deepEqual(total(s), { done: 0, doing: 0, waits: 0, rest: 1 });
+    assert.deepEqual(total(s), [null, { n: 1, unknown: 1 }]);
   });
 }
 

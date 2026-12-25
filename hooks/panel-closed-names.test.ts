@@ -37,7 +37,7 @@ test('closed: no order of app answers, /clear and reloads opens the panel again'
 })
 
 // one test per half: together they run past the kit's 5 s
-for (const silent of [false, true]) test(`the command: no order leaves a mark in the store once the app answers (${silent ? 'silent' : 'answering'} at the start), and the panel may open by itself`, async () => {
+for (const silent of [false, true]) test(`the command: no order leaves a mark in the store once the app answers (${silent ? 'silent' : 'answering'} at the start), and the panel may open by itself`, { timeoutMs: 60000 }, async () => {
   const bad: string[] = []
   for (const between of [[], ['clear'], ['reload'], ['down'], ['down', 'reload']] as Step[][])
     for (const after of orders) {

@@ -51,7 +51,7 @@ const S = { sessionId: 'c', title: 'child', branch: 'claude/c', sourceBranch: 'm
 const kid = (id, o = {}) => ({ ...S, sessionId: id, title: `t-${id}`, parentSessionId: 'me', originCwd: '/r', worktreePath: `/r/${id}`, isRunning: false, ...o });
 // panelRows on stubs: factsOf from a map (a missing id is ready), no registry unless given
 const rows = (sessions, map = {}, deps = {}) => panelRows({ self: 'me', originCwd: '/r', sessions }, {
-  states: new Map(), sent: {}, ownerOf: () => null, repoOf: () => '/r/.git',
+  states: new Map(), sent: {}, cwd: '/here', ownerOf: () => null, repoOf: () => '/r/.git',
   factsOf: (s) => { const f = map[s.sessionId] ?? READY; if (f instanceof Error) throw f; return f; },
   now: () => 0, ...deps,
 });
@@ -88,7 +88,8 @@ test('waiting rows carry code and arg', () => {
   assert.equal(one('idle', { factsOf: () => { throw new Error('boom'); } }).code, 'git');
   const open = () => F({ plans: [pl({ open: 1 })] });
   const step = `/sattva:implement ${P}`;
-  assert.deepEqual((({ code, arg }) => [code, arg])(one('idle', { factsOf: open, sent: { c: { step } } })), ['stuck', step]);
+  const verify = `/sattva:verify ${P}`; // a step the session runs itself: sent twice without progress → stuck
+  assert.deepEqual((({ code, arg }) => [code, arg])(one('idle', { factsOf: () => F({ plans: [pl({ open: 0 })] }), sent: { c: { step: verify } } })), ['stuck', verify]);
   assert.equal(one('idle', { factsOf: () => F({ plans: [pl({ open: 1, path: 'x/plan.md' })] }) }).code, 'path');
   const owner = { place: 'pc · /w', branch: 'b', since: 't' };
   assert.deepEqual((({ code, arg }) => [code, arg])(one('idle', { factsOf: open, ownerOf: () => ({ live: true, mine: false, owner }) })), ['owner', 'pc · /w · b']);
@@ -131,7 +132,7 @@ test('order and family', () => {
   ];
   const asked = [];
   const r = rows(list, map, { states: new Map([['work', 'busy']]), factsOf: (s) => { asked.push(s.sessionId); return map[s.sessionId] ?? READY; } });
-  assert.deepEqual(r.map((x) => x.id), ['draft', 'work', 'step', 'unk', 'ready', 'ready2']);
+  assert.deepEqual(r.map((x) => x.id), ['step', 'draft', 'work', 'unk', 'ready', 'ready2']); // /sattva:implement waits for the person
   assert.deepEqual(asked, ['ready', 'step', 'unk', 'work', 'draft', 'ready2', 'grand']); // direct first; not the parent or a sibling
   assert.deepEqual(rows([]), []);
   assert.deepEqual(rows([kid('gone', { isArchived: true })]), []);
@@ -150,7 +151,7 @@ test('other repository dropped', () => {
   git(main, 'worktree', 'add', '-q', wt, '-b', 'b');
   mkdirSync(join(main, 'sub'));
   const other = repo();
-  const real = (originCwd) => panelRows({ self: 'me', originCwd: main, sessions: [kid('c', { originCwd, worktreePath: originCwd, branch: 'main' })] }, { states: new Map(), sent: {} }).length;
+  const real = (originCwd) => panelRows({ self: 'me', originCwd: main, sessions: [kid('c', { originCwd, worktreePath: originCwd, branch: 'main' })] }, { states: new Map(), sent: {}, cwd: main }).length;
   assert.equal(real(join(main, 'sub')), 1);
   assert.equal(real(wt), 1);
   assert.equal(real(other), 0);
@@ -164,17 +165,19 @@ test('ready, unknown and the code table', () => {
   assert.deepEqual(pick(one(F({ plans: [pl({ verdict: 'PASS-UNPROVEN' })] }))), ['accept', '', `/sattva:verify accept ${P}`, true, false]);
   assert.deepEqual(pick(one(F({ plans: [pl({ blocked: 'db' })] }))), ['blocked', 'db', null, true, false]);
   assert.deepEqual(pick(one(F({ plans: [pl({ status: 'verified', release: ['R1'] })] }))), ['release', 'R1', `/sattva:implement ${P}`, true, false]);
-  assert.deepEqual(pick(one(F({ plans: [{ name: 'y', path: 'docs/sattva/y/plan.md', intentOnly: true }] }))), ['intent', '', '/sattva:plan docs/sattva/y/intent.md', true, false]);
+  assert.deepEqual(pick(one(F({ plans: [{ name: 'y', path: 'docs/sattva/y/plan.md', intentOnly: true }] }))), ['intent', '', null, true, false]); // a record without the sign-off mark: no command rather than a wrong one (owner-only-waits I-8)
   // an intent-only folder before the draft: the command names the draft's plan
   assert.equal(one(F({ plans: [{ name: 'y', path: 'docs/sattva/y/plan.md', intentOnly: true }, pl({ status: 'draft' })] })).next, `/sattva:plan ${P}`);
   assert.deepEqual(pick(one(F({}))), ['merge', 'claude/c → main', null, true, false]);
   assert.deepEqual(pick(one(F({ merged: true, dirty: true, files: ['a'] }))), ['dirty', 'a', null, true, false]);
-  assert.deepEqual(pick(one(F({ plans: [pl({ open: 1 })] }))), ['step', '', `/sattva:implement ${P}`, false, false]);
+  assert.deepEqual(pick(one(F({ plans: [pl({ open: 1 })] }))), ['human', `/sattva:implement ${P}`, `/sattva:implement ${P}`, true, false]);
   const step = `/sattva:implement ${P}`;
-  assert.deepEqual(pick(one(F({ plans: [pl({ open: 1 })] }), {}, { sent: { c: { step } } })), ['stuck', step, step, true, false]);
+  // a step only a person can start is never sent, so a repeat of it is not «stuck»: it still waits for the person
+  assert.deepEqual(pick(one(F({ plans: [pl({ open: 1 })] }), {}, { sent: { c: { step } } })), ['human', step, step, true, false]);
   const waiting = { states: new Map([['c', 'waiting']]) };
-  for (const [p, next] of [[pl({ status: 'draft' }), `/sattva:plan ${P}`], [pl({ status: 'approved' }), step], [pl({ open: 1 }), step], [pl({}), `/sattva:verify ${P}`], [pl({ status: 'verified', release: ['R1'] }), step]])
-    assert.deepEqual(pick(one(F({ plans: [p] }), {}, waiting)), ['answer', '', next, true, false]);
+  // an open question has no command: the person answers in the session (owner-only-waits I-7)
+  for (const p of [pl({ status: 'draft' }), pl({ status: 'approved' }), pl({ open: 1 }), pl({}), pl({ status: 'verified', release: ['R1'] })])
+    assert.deepEqual(pick(one(F({ plans: [p] }), {}, waiting)), ['answer', '', null, true, false]);
   assert.deepEqual(pick(one(READY, {}, waiting)), ['answer', '', null, true, false]);
   assert.deepEqual(pick(one(F({ plans: [pl({ open: 1 })] }), {}, { states: new Map([['c', 'busy']]) })), [null, '', null, false, false]);
   const unk = one(F({ plans: [pl({ status: 'draft', done: 3, total: 7 })] }), { isRunning: true });
@@ -217,7 +220,7 @@ test('FACTS_MAX and the budget: state only', () => {
   // the budget runs out between facts and the owner check: the step stays, the owner is not asked
   let n = 0;
   const step = rows([kid('c')], {}, { now: () => n, factsOf: () => { n = BUDGET_MS; return F({ plans: [pl({ open: 1 })] }); }, ownerOf: () => assert.fail('owner') });
-  assert.equal(step[0].code, 'step');
+  assert.equal(step[0].code, 'human');
 
   // the budget ends after the direct child: its idle grandchild has no facts, so the parent is not ready
   let m = 0;
@@ -233,7 +236,7 @@ function fixture() {
   commit(wt, { [P]: plan('draft', '- [x] 1. a\n- [ ] 2. b') }, 'plan');
   return { main, wt, session: { sessionId: 'c', title: 'child', parentSessionId: 'me', originCwd: main, worktreePath: wt, branch: 'claude/c', sourceBranch: 'main', isRunning: false } };
 }
-function run(input, records = [], cwd = ROOT) {
+function run(input, records = [], cwd = temp()) {
   const cfg = temp();
   const dir = join(cfg, 'sessions');
   mkdirSync(dir);
@@ -248,7 +251,7 @@ test('the script: a draft plan in a worktree, no texts, no index lock', () => {
   const before = readFileSync(index);
   const r = run({ self: 'me', originCwd: main, sessions: [session] }, [{ hostSessionId: 'c', status: 'idle', name: 'SECRET-NAME', waitingFor: 'SECRET-WAIT' }]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout).rows, [{ id: 'c', title: 'child', state: 'idle', ready: false, trail: { intent: null, status: 'draft', done: 1, total: 2, verdict: null, stale: false, release: 0, steps: 0 }, code: 'approve', arg: '', next: `/sattva:plan ${P}`, wait: true }]);
+  assert.deepEqual(JSON.parse(r.stdout).rows, [{ id: 'c', title: 'child', state: 'idle', ready: false, trail: { intent: null, status: 'draft', done: 1, total: 2, verdict: null, stale: false, release: 0, steps: 0 }, task: '2026-11-04-x', code: 'approve', arg: '', next: `/sattva:plan ${P}`, wait: true }]);
   assert.doesNotMatch(r.stdout, /SECRET/);
   assert.ok(before.equals(readFileSync(index)), 'no index lock: the index is untouched');
 });
@@ -267,7 +270,7 @@ test('the script: outside git, a broken sent store, bad input', () => {
     assert.equal(r.status, 1);
     assert.match(r.stderr, /^panel: /);
   }
-  assert.equal(run({ self: 'a', originCwd: '.', sessions: [] }, [], outside).stdout, '{"rows":[],"total":null,"roadmap":null,"looked":{}}\n');
+  assert.equal(run({ self: 'a', originCwd: '.', sessions: [] }, [], outside).stdout, '{"rows":[],"total":null,"roadmap":null,"looked":{},"map":null}\n');
 });
 
 test('the panel option is a boolean, on by default', () => {
@@ -276,9 +279,11 @@ test('the panel option is a boolean, on by default', () => {
 });
 
 test('panel.tsx bans: no model, no network, no texts, no sending; one hook per event', () => {
-  const src = readFileSync(join(ROOT, 'hooks', 'panel.tsx'), 'utf8');
-  for (const s of ['$.model.', '$.http', '$.session.messages', '$.session.send', 'prompt.submit', 'send_message', 'archive_session', 'start_session', "on('session.start'", "on('turn.complete'"])
-    assert.ok(!src.includes(s), s);
+  for (const file of ['panel.tsx', 'orchestrator.tsx']) {
+    const src = readFileSync(join(ROOT, 'hooks', file), 'utf8');
+    for (const s of ['$.model.', '$.http', '$.session.messages', '$.session.send', 'prompt.submit', 'send_message', 'archive_session', 'start_session', "on('session.start'", "on('turn.complete'"])
+      assert.ok(!src.includes(s), `${file}: ${s}`);
+  }
   const seen = {};
   for (const f of readdirSync(join(ROOT, 'hooks')).filter((n) => /\.tsx?$/.test(n) && !/\.test\./.test(n)))
     for (const [, event] of readFileSync(join(ROOT, 'hooks', f), 'utf8').matchAll(/\bon\('([\w.]+)',(?!\s*\{)/g)) (seen[event] ??= []).push(f);

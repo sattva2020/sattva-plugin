@@ -155,6 +155,14 @@ export function fallbackNext(p: Plan, v: Verdict | null): string | null {
   return statusNext(p)
 }
 
+// I-7: the reason of «this session» comes from its own plan, the command from the answer; a command that names another task is
+// replaced by the command of its own plan. A command with no task path (`/sattva:fix verify`) and none stay as they are.
+export function waitNext(file: string, next: string | null, own: string | null): string | null {
+  if (!next) return next
+  const names = [...slash(next).matchAll(/docs\/sattva\/([^/\s`'"]+)\//g)].map((m) => m[1])
+  return names.some((n) => n !== folder(file)) ? own : next
+}
+
 export function pickNext(p: Plan | null, v: Verdict | null, a: AnswerNext): string | null {
   if (!p) return null
   return a ? a.cmd : fallbackNext(p, v)

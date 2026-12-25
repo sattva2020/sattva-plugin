@@ -122,13 +122,13 @@ test('answer drives the band; a subagent answer does not; an answer without Next
   await $.session.start({ cwd: 'E:/proj' } as any)
   await bindIt($)
   await $.turn.complete(T('ok'))
-  expect(await chips($)).toEqual(['implement', 'status'])
+  expect(await chips($)).toEqual(['Run the plan', 'status'])
   await $.turn.complete(T(`Done.\nNext: run it\n${FENCE}\n/code-review\n${FENCE}`))
   expect(await chips($)).toEqual(['/code-review', 'status'])
   await $.turn.complete(T('Next: /other', { agentId: 'a1' }))
   expect(await chips($)).toEqual(['/code-review', 'status'])
   await $.turn.complete(T('plain answer'))
-  expect(await chips($)).toEqual(['implement', 'status'])
+  expect(await chips($)).toEqual(['Run the plan', 'status'])
 })
 
 test('nothing now: no main button, no suggestion; a command with no slash: no main button', async ($, on) => {
@@ -216,7 +216,7 @@ test('read failures: verify.md unreadable → buttons by status; the turn still 
   await bindIt($)
   const out = await $.turn.complete(T('ok'))
   expect(out).toBeDefined()
-  expect((await chips($))[0]).toBe('verify')
+  expect((await chips($))[0]).toBe('Check the work')
   w.readFails = false
   await $.turn.complete(T('ok'))
   expect((await chips($))[0]).toBe('fix')
