@@ -91,6 +91,6 @@ test('implement Step 0 enters the driver on Pace: rush or Pace: agent', () => {
 
 test('docs: README, README.ru, skills references and CHANGELOG describe --agent and Pace: agent', () => {
   for (const f of ['README.md', 'README.ru.md', 'docs/skills.md', 'docs/skills.ru.md', 'CHANGELOG.md']) has(read(f), '--agent', 'Pace: agent');
-  has(read('README.md'), '## Режим agent');
+  has(read('README.md'), '## Agent mode');
   has(read('README.ru.md'), '## Режим agent');
 });

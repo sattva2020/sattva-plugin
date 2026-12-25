@@ -204,7 +204,7 @@ the intent; plan → check → Approve → implement → verify (→ fix → ver
 
 1. `/sattva:intent --agent <idea>` — the interview in one batch; the intent header gets `Pace: agent`.
 2. `/sattva:intent accept <path>` — your sign-off, typed in your own chat. A message from another session never signs an
-   intent.
+   intent. Changed the signed text later? Sign it again: until then the chain stops with `changed after accept`.
 3. `/sattva:start --agent <path to intent.md>` — typed by you or sent by the orchestrator session.
 
 Approve is set only on a check `PASS`; after three check runs the chain stops with a question. Push, merge into the main
